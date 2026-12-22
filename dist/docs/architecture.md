@@ -1,0 +1,36 @@
+# 構成と判断
+
+## 採用方式
+
+利用者の追加許可に基づき、WinForms＋Microsoft WebView2を採用した。通常Edgeウィンドウは製品画面として使用しない。タブごとにWebView2を保持し、同じEnvironment/Profileを使用する。NewWindowRequestedをGetDeferralで待機し、未ナビゲートの新規WebViewをNewWindowへ渡す。URLを取り出して別途Navigateする二重起動は行わない。ページのDOM/CSSは変更しない。
+
+旧検討のEdgeアプリモードは同一ウィンドウ内の中クリックタブを満たさず、Win32 SetParent試作は入力・フォーカス・描画の問題があり不採用。以前の試作スクリプトは履歴資料であり、配布版では使わない。
+
+## プロセス・終了・常駐
+
+PyInstaller onefile/windowedのPython起動部が、同梱のC# WinFormsホストを起動して待機する。ホストにはWebView2のCore/WinForms/Loader DLLがリソースとして含まれる。管理DLLはメモリから解決し、ネイティブLoaderはPythonが管理する一時フォルダへ展開する。ホスト終了後に起動部が片付けて終了する。
+
+最新仕様では×・Alt+F4・最終タブ終了はHideとし、最後のタブを通知元として保持する。NotifyIconの表示・再表示・終了メニューはPotionと同じWinForms技術を利用した新規実装。明示的な「終了」だけが各WebViewをDisposeし、トレイ・タイマー・本体を終了させる。WebView2のブラウザ終了はUIホストの終了と混同せず、試験では別途PIDを確認する。msedge.exeやmsedgewebview2.exeの一括終了はしない。
+
+閉じる際にはabout:blankへの通常ナビゲーションでbeforeunloadを通し、キャンセル時はページを保持する。応答しない場合は強制破棄せず終了を中止する。ウィンドウを隠す操作ではナビゲーションしない。ブラウザプロセス故障時はページ復旧を案内する。
+
+名前付きMutex/Eventで同じアプリの二重常駐を防ぎ、再実行は既存画面を表示する。通知用のWebViewをサスペンドせず保持する。NotificationReceivedをHandledにし、NotifyIcon.ShowBalloonTipでWindowsへ通知を渡す。標準UIとの二重表示を避ける。BalloonTipShown/Clicked/ClosedをReportShown/Clicked/Closedに対応させ、ログは試験モードの状態イベントのみ（本文・タイトルなし）。未表示キューは最大32件で、抑制された通知を表示成功とは扱わない。Windows側のスケジューリングに従い、通知アクション・画像・永続Push等の完全互換は提供しない。通知許可はapp.asana.comに限り利用者に確認する。試験モードのみ架空のローカルHTTPSホストで合成通知を許可する。実Asanaの通知設定・Windows設定は書き換えない。
+
+## 依存関係・帰属
+
+| 技術 | 使用箇所・参照 |
+|---|---|
+| Python標準ライブラリ | 起動待機、固定SDKの取得・検証、ビルド。Potion/pdftosvgの構成を参考に新規実装 |
+| PyInstaller 6.22.3 | Potionのビルド構成を参考にonefile/windowed配布。ビルド依存はrequirements-build.txtで固定 |
+| C# Add-Type / WinForms / System.Drawing / Win32 | タブUI・通知領域・描画・DPI。PotionのMITライセンスを保持 |
+| WebView2 SDK 1.0.4402.50 | 利用者が追加を明示許可。Microsoft公式NuGetから取得しSHA-256を固定。Runtimeは既存Evergreenのみ |
+| PowerShell 5.1 / CMD | 起動演出・ビルド。実行ポリシーは変更しない |
+| Potion/VBA2SRC共通描画 | 既存Launcher.csとanimation-NOTICE.txt。VBA2SRCは演出だけ参照 |
+
+SDK出典: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50
+
+公式SDKの再配布条件はlicenses/WebView2-LICENSE.txt。EXEへのDLL同梱とともに配布する。Python・PyInstallerのライセンスもdist/licensesへ配置する。Asana公式素材は公開許諾未確認につきローカル演出プレビューだけに使用する。
+
+## セキュリティ・データ境界
+
+通常Edgeの既定プロファイルは共有しない。新方式はWebView2がアプリ専用の保存先を管理する。認証情報の独自収集・コピー・ログ記録を行わない。外部ページの操作をローカルページから行う設計ではない。リモートデバッグ、通信傍受、CORS/CSP無効化、拡張機能、グローバル入力フック、管理ポリシー変更は使わない。実行時のSDK取得はない。

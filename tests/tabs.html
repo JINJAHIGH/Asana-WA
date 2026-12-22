@@ -4,4 +4,12 @@
 <p><a href="tabs.html?third">通常リンク・3番目</a></p>
 <p><button onclick="document.querySelector('output').textContent='ボタン操作済み'">JavaScriptボタン（リンクではない）</button></p>
 <label>状態保持の試験 <input aria-label="状態保持の試験"></label><output></output>
+<p><label><input type="checkbox" id="guard">終了確認を有効にする（試験用）</label></p>
+<p><button onclick="window.open('tabs.html?popup')">ポップアップを新規タブで開く</button></p>
+<p><a href="https://example.com/">外部リンク（example.com）</a></p>
+<p><button onclick="Notification.requestPermission().then(p => { if(p==='granted') { document.querySelector('output').textContent='20秒後に通知'; setTimeout(() => new Notification('Asana-WA 通知試験', {body:'業務データを含まない試験通知です。'}), 20000); } })">20秒後に試験通知</button></p>
+<script>
+document.title += location.search;
+addEventListener('beforeunload', e => { if (document.querySelector('#guard').checked) { e.preventDefault(); e.returnValue = ''; } });
+</script>
 <div style="height:1800px;background:linear-gradient(white,lightblue)">スクロール保持の試験</div>

@@ -1,46 +1,36 @@
-# v0.1.0 方式検討
+# 構成と判断
 
-通常のEdgeウィンドウをそのまま使う案は、利用者の追加指示により採用しません。
+## 採用方式
 
-## 検証した方式
+利用者の追加許可に基づき、WinForms＋Microsoft WebView2を採用した。通常Edgeウィンドウは製品画面として使用しない。タブごとにWebView2を保持し、同じEnvironment/Profileを使用する。NewWindowRequestedをGetDeferralで待機し、未ナビゲートの新規WebViewをNewWindowへ渡す。URLを取り出して別途Navigateする二重起動は行わない。ページのDOM/CSSは変更しない。
 
-- Edgeアプリモード: `--app=https://app.asana.com --no-first-run --no-default-browser-check` で専用の見た目にはなるが、Ctrl+Tで同じウィンドウにタブは作られない。
-- 開発用 `tests/tabs.html` の通常リンクをアプリモードで中クリックすると、別の通常Edgeウィンドウに追加された。同一ウィンドウのタブ対応にはならない。
-- `scripts/prototype-tabs.ps1`: WinFormsとSetParentによる試作。試験ウィンドウのハンドル、実行ファイルの絶対パス、試験専用タイトル、DPIの一致を確認する。既定プロファイルのEdgeを共有するため、DPIの異なるウィンドウの埋め込みは中止する。初回試作では表示が安定せず、製品への採用は未決定。
-- 通常Edge標準タブ: 利用者が不採用としたため配布方式にしない。
+旧検討のEdgeアプリモードは同一ウィンドウ内の中クリックタブを満たさず、Win32 SetParent試作は入力・フォーカス・描画の問題があり不採用。以前の試作スクリプトは履歴資料であり、配布版では使わない。
 
-新しい依存の採用は利用者に確認し、不許可となった。WebView2を追加しない。同一ウィンドウ内のタブは必須とし、既存技術の試作・調査段階を維持する。
+## プロセス・終了・常駐
 
-## Potionのタブをそのまま転用できない理由
+PyInstaller onefile/windowedのPython起動部が、同梱のC# WinFormsホストを起動して待機する。ホストにはWebView2のCore/WinForms/Loader DLLがリソースとして含まれる。管理DLLはメモリから解決し、ネイティブLoaderはPythonが管理する一時フォルダへ展開する。ホスト終了後に起動部が片付けて終了する。
 
-Potionは自作ページ・エディタを保持して切り替える構造であり、画面内のリンク処理も自分のコードで扱える。Asanaは別オリジンの外部サイトであり、ローカルHTMLのタブUIからそのDOM・リンクイベントを自由に読み書きできない。単にiframeを置くだけで要件を満たすとは仮定しない。
-Asanaに対する匿名HTTP調査はHTTPErrorとなり、この調査ではframe-ancestors等の実際のレスポンスヘッダーを確定できなかった。「Asanaがiframeを拒否した実機試験に成功した」とは記載しない。
+最新仕様では×・Alt+F4・最終タブ終了はHideとし、最後のタブを通知元として保持する。NotifyIconの表示・再表示・終了メニューはPotionと同じWinForms技術を利用した新規実装。明示的な「終了」だけが各WebViewをDisposeし、トレイ・タイマー・本体を終了させる。WebView2のブラウザ終了はUIホストの終了と混同せず、試験では別途PIDを確認する。msedge.exeやmsedgewebview2.exeの一括終了はしない。
 
-WindowsのSetParentは表示の親子関係を変更するAPIであり、ブラウザのリンク先を受け取るAPIではない。アプリモードを独自のTabControlへ埋め込んでも、中クリックの送り先問題は残る。通常Edgeのウィンドウごと埋め込む試作はネイティブタブを保持できるが、ツールバーの除去・フォーカス・DPI・終了を別途解決する必要がある。
+閉じる際にはabout:blankへの通常ナビゲーションでbeforeunloadを通し、キャンセル時はページを保持する。応答しない場合は強制破棄せず終了を中止する。ウィンドウを隠す操作ではナビゲーションしない。ブラウザプロセス故障時はページ復旧を案内する。
 
-最終試作はSetWindowPosの非同期フラグでレイアウトを更新し、ホストのAlt+F4時に試験Edgeをデスクトップへ戻す。これは製品の「最後のタブで終了」の実装ではない。配布版へ採用しない。
+名前付きMutex/Eventで同じアプリの二重常駐を防ぎ、再実行は既存画面を表示する。通知用のWebViewをサスペンドせず保持する。NotificationReceivedをHandledにし、NotifyIcon.ShowBalloonTipでWindowsへ通知を渡す。標準UIとの二重表示を避ける。BalloonTipShown/Clicked/ClosedをReportShown/Clicked/Closedに対応させ、ログは試験モードの状態イベントのみ（本文・タイトルなし）。未表示キューは最大32件で、抑制された通知を表示成功とは扱わない。Windows側のスケジューリングに従い、通知アクション・画像・永続Push等の完全互換は提供しない。通知許可はapp.asana.comに限り利用者に確認する。試験モードのみ架空のローカルHTTPSホストで合成通知を許可する。実Asanaの通知設定・Windows設定は書き換えない。
 
-Microsoftはプロセスをまたぐ親子ウィンドウが入力キューを結合し、相互に認識していないウィンドウでの制御が難しくなると説明している。https://devblogs.microsoft.com/oldnewthing/20130412-00/?p=4683/
+## 依存関係・帰属
 
-PWAのタイトルバー拡張はWebアプリ自身のmanifestと画面実装に依存する。Asanaのmanifestを本ツールで変更したり、応答を書き換えたりする案は採用しない。
-https://learn.microsoft.com/en-us/microsoft-edge/progressive-web-apps-chromium/how-to/window-controls-overlay
+| 技術 | 使用箇所・参照 |
+|---|---|
+| Python標準ライブラリ | 起動待機、固定SDKの取得・検証、ビルド。Potion/pdftosvgの構成を参考に新規実装 |
+| PyInstaller 6.22.3 | Potionのビルド構成を参考にonefile/windowed配布。ビルド依存はrequirements-build.txtで固定 |
+| C# Add-Type / WinForms / System.Drawing / Win32 | タブUI・通知領域・描画・DPI。PotionのMITライセンスを保持 |
+| WebView2 SDK 1.0.4402.50 | 利用者が追加を明示許可。Microsoft公式NuGetから取得しSHA-256を固定。Runtimeは既存Evergreenのみ |
+| PowerShell 5.1 / CMD | 起動演出・ビルド。実行ポリシーは変更しない |
+| Potion/VBA2SRC共通描画 | 既存Launcher.csとanimation-NOTICE.txt。VBA2SRCは演出だけ参照 |
 
-旧IE系WebBrowserコントロールは採用しない。Asanaの公式対応ブラウザにInternet Explorerは含まれない。
-https://help.asana.com/s/article/troubleshooting-browser-and-connectivity-issues
+SDK出典: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50
 
-## 参考元
+公式SDKの再配布条件はlicenses/WebView2-LICENSE.txt。EXEへのDLL同梱とともに配布する。Python・PyInstallerのライセンスもdist/licensesへ配置する。Asana公式素材は公開許諾未確認につきローカル演出プレビューだけに使用する。
 
-Potionのapp.py（Edge探索と起動）、desktop.py（名前付きイベント）、release.py（自己完結CMD）、native/PotionShell.cs（描画）、native/shell.ps1、scripts/build.py・build.ps1を読み取り専用で確認。
-描画はPotionのMITライセンスと、その中のVBA2SRC/OpenAI Codex由来の帰属・Apache-2.0全文を保持して再利用。常駐・トレイは持ち込まない。
-VBA2SRCのlauncher.ps1、gui/launcher.py、preview-animation.bat、launcher-notices.txt、docs/codex-recap-animation.mdは演出の参考。
-pdftosvgのREADME、src/app.py、src/web/server.py、scripts/build.py・build.bat、packaging/pdftosvg.specは挙動と隔離ビルドの参考。ライセンスが確認できないコードの転載は行わない。
+## セキュリティ・データ境界
 
-参考元の実設定・認証情報・個人データはコピーしない。
-
-## 仕様参照
-
-- https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setparent
-- https://learn.microsoft.com/en-us/windows/win32/hidpi/high-dpi-desktop-application-development-on-windows
-- https://pyinstaller.org/en/stable/usage.html
-
-Context7でPyInstaller、Win32、Edgeの資料を確認した。Edgeの資料からアプリモードのタブ仕様を確定できなかったため、実機試験を併用した。
+通常Edgeの既定プロファイルは共有しない。新方式はWebView2がアプリ専用の保存先を管理する。認証情報の独自収集・コピー・ログ記録を行わない。外部ページの操作をローカルページから行う設計ではない。リモートデバッグ、通信傍受、CORS/CSP無効化、拡張機能、グローバル入力フック、管理ポリシー変更は使わない。実行時のSDK取得はない。

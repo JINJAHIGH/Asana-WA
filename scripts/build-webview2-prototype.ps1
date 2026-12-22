@@ -1,0 +1,28 @@
+﻿param([string]$OutputDirectory = '', [string]$Python = 'python')
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+& $Python (Join-Path $PSScriptRoot 'prepare_webview2.py')
+if ($LASTEXITCODE -ne 0) { throw 'WebView2 SDKの準備に失敗しました' }
+$sdk = Join-Path $root 'build/webview2-sdk'
+$output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $root 'build/webview2-prototype' }
+New-Item -ItemType Directory -Path $output -Force | Out-Null
+$exe = Join-Path $output 'Asana-WebApp.exe'
+if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
+$refs = @('System.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll',
+    (Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll'), (Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll'))
+$options = @('/platform:x64', '/optimize+')
+foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')) {
+    $options += ('/resource:"{0}",{1}' -f (Join-Path $sdk $name), $name)
+}
+$options += ('/resource:"{0}",tabs.html' -f (Join-Path $root 'tests/tabs.html'))
+$parameters = New-Object System.CodeDom.Compiler.CompilerParameters
+$parameters.CompilerOptions = ($options -join ' ') + ' /target:winexe'
+$parameters.GenerateExecutable = $true
+$parameters.GenerateInMemory = $false
+$parameters.OutputAssembly = $exe
+$parameters.ReferencedAssemblies.AddRange([string[]]$refs)
+[void][Reflection.Assembly]::LoadFrom((Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll'))
+[void][Reflection.Assembly]::LoadFrom((Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll'))
+Add-Type -Path @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root 'asana_webapp/native/NotificationBridge.cs')) -CompilerParameters $parameters
+Copy-Item -LiteralPath (Join-Path $sdk 'LICENSE.txt') -Destination (Join-Path $output 'WebView2-LICENSE.txt')
+Write-Host "WebView2試作EXEを生成しました: $exe"

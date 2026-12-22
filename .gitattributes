@@ -8,3 +8,6 @@
 *.exe binary
 *.png binary
 *.ico binary
+# Upstream license texts are kept byte-for-byte, including their whitespace.
+licenses/WebView2-LICENSE.txt -text -whitespace
+dist/licenses/* -text -whitespace
