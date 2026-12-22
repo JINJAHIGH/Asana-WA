@@ -1,11 +1,11 @@
-﻿param([string]$OutputDirectory = '', [string]$Python = 'python')
+﻿param([string]$OutputDirectory = '', [string]$Python = 'python', [switch]$TransferTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 & (Join-Path $PSScriptRoot 'build-icons.ps1')
 & $Python (Join-Path $PSScriptRoot 'prepare_webview2.py')
 if ($LASTEXITCODE -ne 0) { throw 'WebView2 SDKの準備に失敗しました' }
 $sdk = Join-Path $root 'build/webview2-sdk'
-$output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $root 'build/webview2-prototype' }
+$output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } elseif ($TransferTests) { Join-Path $root 'build/transfer-tests' } else { Join-Path $root 'build/webview2-prototype' }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $exe = Join-Path $output 'Asana-WebApp.exe'
 if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
@@ -24,8 +24,17 @@ $parameters.GenerateExecutable = $true
 $parameters.GenerateInMemory = $false
 $parameters.OutputAssembly = $exe
 $parameters.ReferencedAssemblies.AddRange([string[]]$refs)
+$sources = @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root 'asana_webapp/native/NotificationBridge.cs'), (Join-Path $root 'asana_webapp/native/AppSession.cs'), (Join-Path $root 'asana_webapp/native/TabHeader.cs'))
+if ($TransferTests) {
+    $sources += (Join-Path $root 'tests/TransferTests.cs')
+    $parameters.CompilerOptions += ' /main:TransferTests /define:TRANSFER_TESTS'
+    foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')) {
+        Copy-Item -LiteralPath (Join-Path $sdk $name) -Destination (Join-Path $output $name)
+    }
+    Copy-Item -LiteralPath (Join-Path $root 'tests/tabs.html') -Destination (Join-Path $output 'tabs.html')
+}
 [void][Reflection.Assembly]::LoadFrom((Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll'))
 [void][Reflection.Assembly]::LoadFrom((Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll'))
-Add-Type -Path @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root 'asana_webapp/native/NotificationBridge.cs'), (Join-Path $root 'asana_webapp/native/AppSession.cs'), (Join-Path $root 'asana_webapp/native/TabHeader.cs')) -CompilerParameters $parameters
+Add-Type -Path $sources -CompilerParameters $parameters
 Copy-Item -LiteralPath (Join-Path $sdk 'LICENSE.txt') -Destination (Join-Path $output 'WebView2-LICENSE.txt')
 Write-Host "WebView2試作EXEを生成しました: $exe"

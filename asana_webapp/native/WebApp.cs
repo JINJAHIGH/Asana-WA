@@ -497,33 +497,51 @@ internal sealed class BrowserForm : Form
         Point point = tab.Header.PointToScreen(e.Location);
         if (Math.Abs(point.X-dragStart.X) > SystemInformation.DragSize.Width || Math.Abs(point.Y-dragStart.Y) > SystemInformation.DragSize.Height) dragMoved = true;
         if (!dragMoved) return;
-        Point local = strip.PointToClient(point);
-        insertion = strip.ClientRectangle.Contains(local) ? tabs.TakeWhile(t => local.X > t.Header.Left + t.Header.Width/2).Count() : -1;
-        tab.Header.Cursor = insertion < 0 ? Cursors.SizeAll : Cursors.SizeWE; strip.Invalidate();
+        session.ClearDropHints();
+        var target = session.DropWindow(point);
+        if (target != null) target.ShowDropHint(target.DropIndex(point));
+        tab.Header.Cursor = target == null ? Cursors.SizeAll : Cursors.SizeWE;
     }
 
     void EndTabDrag(BrowserTab tab, MouseEventArgs e)
     {
         if (dragging != tab || e.Button != MouseButtons.Left) return;
         MoveTabDrag(tab, e);
-        bool moved = dragMoved; int target = insertion; Point point = tab.Header.PointToScreen(e.Location);
+        bool moved = dragMoved; Point point = tab.Header.PointToScreen(e.Location);
+        var destination = session.DropWindow(point);
+        int target = destination == null ? -1 : destination.DropIndex(point);
         var safe = strip.RectangleToScreen(strip.ClientRectangle); safe.Inflate(0, 28);
         CancelTabDrag();
         if (!moved) return;
-        if (target >= 0) ReorderTab(tab, target > tabs.IndexOf(tab) ? target-1 : target);
+        if (destination == this) ReorderTab(tab, target > tabs.IndexOf(tab) ? target-1 : target);
+        else if (destination != null) MoveTabTo(tab, destination, target);
         else if (!safe.Contains(point)) DetachTab(tab, point);
     }
 
     void CancelTabDrag()
     {
-        var tab = dragging; dragging = null; dragMoved = false; insertion = -1;
+        var tab = dragging; dragging = null; dragMoved = false;
         if (tab != null && !tab.Header.IsDisposed) { tab.Header.Cursor = Cursors.Default; tab.Header.Capture = false; }
-        strip.Invalidate();
+        session.ClearDropHints();
+    }
+
+    internal int DropIndex(Point screenPoint)
+    {
+        if (closing || windowClosePending || session.Exiting || environment == null || !Visible || !Enabled || WindowState == FormWindowState.Minimized) return -1;
+        Point point = strip.PointToClient(screenPoint);
+        if (!strip.ClientRectangle.Contains(point) || point.Y >= (int)(38 * DeviceDpi / 96F)) return -1;
+        return tabs.TakeWhile(tab => point.X > tab.Header.Left + tab.Header.Width/2).Count();
+    }
+
+    internal void ShowDropHint(int index)
+    {
+        if (insertion == index || IsDisposed) return;
+        insertion = index; strip.Invalidate();
     }
 
     void DetachTab(BrowserTab tab, Point point)
     {
-        if (closing || session.Exiting || tab.Closed || tab.ClosePending || tab.View.CoreWebView2 == null) return;
+        if (closing || windowClosePending || session.Exiting || tab.Closed || tab.ClosePending || tab.View.CoreWebView2 == null) return;
         CancelTabDrag();
         // Keep the WebView control and its HWND alive. Moving the control does not navigate,
         // copy cookies, or create a new controller; its child browser remains attached to it.
@@ -535,16 +553,27 @@ internal sealed class BrowserForm : Form
         target.Location = new Point(Math.Max(area.Left, Math.Min(point.X-100, area.Right-target.Width)),
             Math.Max(area.Top, Math.Min(point.Y-24, area.Bottom-target.Height)));
         target.Show();
+        MoveTabTo(tab, target, 0);
+    }
+
+    void MoveTabTo(BrowserTab tab, BrowserForm target, int destinationIndex)
+    {
+        if (target == this || closing || windowClosePending || session.Exiting || tab.Closed || tab.ClosePending ||
+            tab.Owner != this || target.closing || target.windowClosePending || target.IsDisposed ||
+            target.environment != environment || tab.View.CoreWebView2 == null) return;
+        CancelTabDrag();
         int index = tabs.IndexOf(tab); bool active = selected == tab;
-        tabs.Remove(tab); titles.SetToolTip(tab.Header, null);
-        tab.Owner = target; target.tabs.Add(tab);
+        titles.Hide(tab.Header); titles.SetToolTip(tab.Header, null);
+        tabs.RemoveAt(index);
+        tab.Owner = target; target.tabs.Insert(Math.Max(0, Math.Min(destinationIndex, target.tabs.Count)), tab);
         target.content.Controls.Add(tab.View); target.strip.Controls.Add(tab.Header);
         target.titles.SetToolTip(tab.Header, tab.Header.Text);
         ArrangeHeaders(); target.ArrangeHeaders(); target.SelectTab(tab);
         if (tabs.Count == 0) { selected = null; closing = true; Close(); }
         else if (active) SelectTab(tabs[Math.Min(index, tabs.Count-1)], false);
         target.Reveal();
-        target.Trace("tab-detached", tab);
+        target.Trace("tab-transferred", tab);
+        Program.Log("tab-order " + String.Join(",", target.tabs.Select(t => t.Id.ToString())));
     }
 
     bool QueueShortcut(Keys keys)

@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -11,6 +12,8 @@ using Microsoft.Web.WebView2.Core;
 // One UI thread, environment, tray icon and message loop for every detached window.
 internal sealed class AppSession : ApplicationContext
 {
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
     internal readonly List<BrowserForm> Windows = new List<BrowserForm>();
     internal readonly Icon Icon;
     internal readonly NotificationBridge Notifications;
@@ -43,11 +46,28 @@ internal sealed class AppSession : ApplicationContext
     }
 
     internal int NextTabId() { return ++nextTab; }
+
+    internal BrowserForm DropWindow(Point screenPoint)
+    {
+        if (Exiting) return null;
+        // Hit-test the actual topmost window, not titles, process names, or covered rectangles.
+        IntPtr root = GetAncestor(WindowFromPoint(screenPoint), 2); // GA_ROOT
+        return Windows.FirstOrDefault(window => !window.IsDisposed && window.IsHandleCreated &&
+            window.Handle == root && window.DropIndex(screenPoint) >= 0);
+    }
+
+    internal void ClearDropHints()
+    {
+        foreach (var window in Windows) window.ShowDropHint(-1);
+    }
     internal async Task<CoreWebView2Environment> EnvironmentAsync()
     {
         if (initialization == null) {
             string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Asana-WA",
                 Program.TestMode ? "TestProfile" : "WebView2");
+#if TRANSFER_TESTS
+            profile = Path.Combine(Program.PayloadDirectory, "profile");
+#endif
             initialization = CoreWebView2Environment.CreateAsync(null, profile);
         }
         if (await Task.WhenAny(initialization, Task.Delay(45000)) != initialization) throw new TimeoutException();

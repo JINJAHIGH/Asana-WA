@@ -43,6 +43,14 @@ SDK出典: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50
 
 `AppSession`（ApplicationContext）が全BrowserForm・共有Environment・単一のNotifyIcon・通知ブリッジ・二重起動イベントを管理する。切り離し時は同じWebView2コントロールとその子HWNDを別Formのcontentへ移す。Controllerやページは作り直さず、Navigateもしない。SDKのWinFormsコントロール自身の親管理を使用し、外部EdgeのHWNDをSetParentする旧試作とは異なる。非同期イベントはBrowserTab.Ownerを参照するため、移動後のリンク・通知・終了操作は新しいウィンドウに届く。
 
-最後のタブを移動して空になった元ウィンドウは破棄する。ウィンドウが残る限りApplicationContextは継続する。各ウィンドウの×・最後のタブを閉じる操作は従来どおりその画面を隠して保持。「終了」は全ウィンドウのbeforeunloadを順に処理し、キャンセルがあればそこで停止する（すでに閉じたタブは復元しない）。切り離したタブの他ウィンドウへの再結合は未実装。
+最後のタブを移動して空になった元ウィンドウは破棄する。ウィンドウが残る限りApplicationContextは継続する。各ウィンドウの×・最後のタブを閉じる操作は従来どおりその画面を隠して保持。「終了」は全ウィンドウのbeforeunloadを順に処理し、キャンセルがあればそこで停止する（すでに閉じたタブは復元しない）。切り離しと既存ウィンドウへの移動は共通のMoveTabToを使用する。
 
 現在の資料: [WebView2 parent window](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controller)、[WinFormsカスタム描画](https://learn.microsoft.com/en-us/dotnet/desktop/winforms/controls/custom-painting-drawing)。Context7で資料を確認し、WinFormsコントロール移動については入力保持と追加ナビゲーションなしを実機でも確認する。
+
+## ウィンドウ間のタブ移動
+
+ドラッグ中・ドロップ時にWindowFromPointとGetAncestor(GA_ROOT)で手前のウィンドウを調べ、AppSessionが保持するFormのHWNDと一致する場合だけ受け入れる。タイトル・プロセス名で識別しない。タブバー外・非表示・最小化・終了処理中は対象外。移動先に挿入位置を表示し、キャンセル時は全ウィンドウの表示を消す。
+
+既存WebView2・見出し・ツールチップの所属とOwnerを変更する。移動先で選択し、元の選択タブを移した場合は隣を選択する。空になった元Formだけ閉じる。ページの再作成・再読込・Cookieコピーは行わない。追加依存はない。
+
+参照: [WindowFromPoint](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-windowfrompoint)、[GetAncestor](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getancestor)。
