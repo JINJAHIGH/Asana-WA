@@ -12,10 +12,11 @@ using System.Threading;
 
 public static class Launcher
 {
+    public static byte[] IconBytes;
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
     // VBA2SRC (MIT) / OpenAI Codex (Apache-2.0) 由来の水中描画。
-    // 名称とアクセントを変更。許諾未確認のためロゴ未適用。NOTICEを参照。
+    // 名称・アクセント・利用者提供マークを変更。NOTICEを参照。
     const int OceanWidth = 320, OceanHeight = 144;
     static float Sin(float x) { return (float)Math.Sin(x); }
     static float Cos(float x) { return (float)Math.Cos(x); }
@@ -180,6 +181,8 @@ public static class Launcher
         int frame = -1;
         public Intro(byte[] png)
         {
+            if (IconBytes != null && IconBytes.Length > 0)
+                using (var stream = new MemoryStream(IconBytes)) using (var icon = new Icon(stream)) Icon = (Icon)icon.Clone();
             if(png != null && png.Length > 0) using (var stream = new MemoryStream(png)) using (var image = Image.FromStream(stream)) bottle = new Bitmap(image);
             Text = "Asana WebApp | 起動中"; AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; MinimizeBox = false;

@@ -98,7 +98,7 @@ internal static class Program
         Version parsed;
         if (!Version.TryParse(version, out parsed)) throw new InvalidOperationException("WebView2 Runtimeが必要です");
         Log("runtime " + version);
-        using (var app = new BrowserForm()) Application.Run(app);
+        using (var app = new AppSession()) Application.Run(app);
     }
 
     internal static void Signal(bool failed)
@@ -120,8 +120,9 @@ internal sealed class BrowserTab
 {
     internal int Id;
     internal WebView2 View;
-    internal Panel Header;
-    internal Button Select;
+    internal TabButton Header;
+    internal TabButton CloseButton;
+    internal BrowserForm Owner;
     internal bool Closed;
     internal bool ClosePending;
     internal Label Error;
@@ -135,36 +136,50 @@ internal sealed class BrowserForm : Form
     readonly FlowLayoutPanel strip = new FlowLayoutPanel();
     readonly Panel content = new Panel();
     readonly Button plus = new Button();
+    readonly Panel header = new Panel();
+    bool arranging;
     CoreWebView2Environment environment;
     BrowserTab selected;
-    int nextId;
     bool closing;
     bool windowClosePending;
     bool fatal;
     readonly ToolTip titles = new ToolTip();
-    readonly NotifyIcon tray = new NotifyIcon();
     readonly ContextMenuStrip appMenu = new ContextMenuStrip();
-    readonly System.Windows.Forms.Timer activation = new System.Windows.Forms.Timer();
-    readonly NotificationBridge notifications;
+    readonly AppSession session;
+    readonly bool detached;
+    BrowserTab dragging;
+    Point dragStart;
+    bool dragMoved;
+    int insertion = -1;
     bool exitRequested;
     string home;
 
-    internal BrowserForm()
+    internal BrowserForm(AppSession session, bool detached)
     {
+        this.session = session; this.detached = detached; Icon = session.Icon;
         Text = "Asana WebApp";
         Size = new Size(1150, 820); MinimumSize = new Size(640, 420);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         content.Dock = DockStyle.Fill;
         strip.Dock = DockStyle.Fill; strip.WrapContents = false; strip.AutoScroll = true;
-        strip.BackColor = Color.FromArgb(242, 243, 245);
-        plus.Text = "+"; plus.AccessibleName = "新しいタブ"; plus.Width = 42; plus.Dock = DockStyle.Right;
+        strip.BackColor = TabButton.Band; strip.Padding = new Padding(4, 3, 4, 3);
+        strip.Paint += delegate(object sender, PaintEventArgs e) {
+            if (insertion < 0 || tabs.Count == 0) return;
+            int x = insertion < tabs.Count ? tabs[insertion].Header.Left : tabs[tabs.Count-1].Header.Right;
+            using (var pen = new Pen(Color.FromArgb(240, 75, 87), 2)) e.Graphics.DrawLine(pen, x, 5, x, strip.ClientSize.Height-5);
+        };
+        plus.Text = "+"; plus.AccessibleName = "新しいタブ"; plus.Size = new Size(32, 32); plus.Margin = new Padding(3, 1, 2, 1);
+        plus.FlatStyle = FlatStyle.Flat; plus.FlatAppearance.BorderSize = 0; plus.BackColor = TabButton.Band;
+        plus.Font = new Font("Segoe UI", 15F); strip.Controls.Add(plus);
         plus.Enabled = false;
         plus.Click += async delegate { await OpenHome(); };
-        var header = new Panel { Dock = DockStyle.Top, Height = 44 };
+        header.Dock = DockStyle.Top; header.Height = 40;
+        strip.SizeChanged += delegate { ArrangeHeaders(); };
         var menuButton = new Button { Text = "⋯", AccessibleName = "アプリメニュー", Width = 42, Dock = DockStyle.Right };
         menuButton.Click += delegate { appMenu.Show(menuButton, new Point(menuButton.Width, menuButton.Height), ToolStripDropDownDirection.BelowLeft); };
-        header.Controls.Add(strip); header.Controls.Add(plus);
+        header.Controls.Add(strip);
+        header.BackColor = TabButton.Band; menuButton.FlatStyle = FlatStyle.Flat; menuButton.FlatAppearance.BorderSize = 0;
         header.Controls.Add(menuButton);
         Controls.Add(content); Controls.Add(header);
         appMenu.Items.Add("Asanaを表示", null, delegate { Reveal(); });
@@ -173,26 +188,16 @@ internal sealed class BrowserForm : Form
             MessageBox.Show(this, "Asana側でデスクトップ通知を有効にし、通知許可の確認で「はい」を選択してください。\nWindowsの通知設定・応答不可モードも表示に影響します。\n画面を閉じてもAsanaは接続を維持します。「終了」後やPCのスリープ中は通知を受信できません。", "Asana WebApp");
         });
         appMenu.Items.Add(new ToolStripSeparator());
-        appMenu.Items.Add("終了", null, delegate { exitRequested = true; Reveal(); Close(); });
-        tray.Icon = SystemIcons.Application; tray.Text = "Asana WebApp 0.1.0"; tray.ContextMenuStrip = appMenu; tray.Visible = true;
-        notifications = new NotificationBridge(tray, delegate(BrowserTab tab) { Reveal(); if (!tab.Closed) SelectTab(tab); });
-        tray.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Reveal(); };
-        activation.Interval = 150;
-        activation.Tick += delegate { if (Program.ShowEvent.WaitOne(0)) Reveal(); };
-        activation.Start();
+        appMenu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in session.Windows.ToArray()) window.Reveal(); });
+        appMenu.Items.Add("終了", null, async delegate { await session.ExitApplication(); });
         Shown += async delegate
         {
             try
             {
-                string profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Asana-WA",
-                    Program.TestMode ? "TestProfile" : "WebView2");
-                var initialization = CoreWebView2Environment.CreateAsync(null, profile);
-                if (await Task.WhenAny(initialization, Task.Delay(45000)) != initialization) throw new TimeoutException();
-                environment = await initialization;
+                environment = await session.EnvironmentAsync();
                 if (closing) return;
-                environment.BrowserProcessExited += delegate { Program.Log("browser-exited"); };
                 home = Program.TestMode ? "https://tests.asana-wa.invalid/tabs.html" : "https://app.asana.com";
-                await OpenHome();
+                if (!detached) await OpenHome();
                 if (!closing) { plus.Enabled = true; Program.Signal(false); }
             }
             catch (Exception e) { StartupFailure(e); }
@@ -212,15 +217,14 @@ internal sealed class BrowserForm : Form
                 return;
             }
             closing = true;
-            notifications.Dispose();
             foreach (BrowserTab tab in tabs.ToArray()) DisposeTab(tab);
             titles.Dispose();
-            activation.Stop(); activation.Dispose(); tray.Visible = false; tray.Dispose(); appMenu.Dispose();
+            appMenu.Dispose();
             Program.Log("window-closed");
         };
     }
 
-    void Reveal()
+    internal void Reveal()
     {
         if (closing) return;
         Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
@@ -246,9 +250,9 @@ internal sealed class BrowserForm : Form
         closing = true; Environment.ExitCode = 1; Close();
     }
 
-    async Task OpenHome()
+    internal async Task OpenHome()
     {
-        if (closing || windowClosePending || environment == null) return;
+        if (closing || windowClosePending || session.Exiting || environment == null) return;
         try { BrowserTab tab = await CreateTab(true); if (tab != null) tab.View.CoreWebView2.Navigate(home); }
         catch (Exception e) { StartupFailure(e); }
     }
@@ -256,23 +260,38 @@ internal sealed class BrowserForm : Form
     async Task<BrowserTab> CreateTab(bool activate)
     {
         if (closing || windowClosePending) return null;
-        var tab = new BrowserTab { Id = ++nextId, View = new WebView2(), Header = new Panel(), Select = new Button() };
-        tab.Header.Size = new Size(210, 34); tab.Header.Margin = new Padding(2);
-        tab.Select.Text = "読み込み中…"; tab.Select.Dock = DockStyle.Fill;
-        tab.Select.TextAlign = ContentAlignment.MiddleLeft; tab.Select.FlatStyle = FlatStyle.Flat;
-        var close = new Button { Text = "×", Width = 30, Dock = DockStyle.Right, AccessibleName = "タブを閉じる" };
-        tab.Header.Controls.Add(tab.Select); tab.Header.Controls.Add(close);
-        tab.Select.Click += delegate { SelectTab(tab); };
-        tab.Select.MouseDown += async delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Middle) await CloseTab(tab); };
-        close.Click += async delegate { await CloseTab(tab); };
+        var tab = new BrowserTab { Id = session.NextTabId(), Owner = this, View = new WebView2(), Header = new TabButton() };
+        tab.Header.Size = new Size(210, 32); tab.Header.Margin = new Padding(1, 1, 1, 1);
+        tab.Header.Text = "読み込み中…"; tab.Header.AccessibleName = "読み込み中";
+        tab.CloseButton = new TabButton { CloseGlyph = true, Size = new Size(24, 24), Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Location = new Point(181, 4), AccessibleName = "タブを閉じる", TabStop = false };
+        tab.Header.Controls.Add(tab.CloseButton);
+        tab.Header.Click += delegate { tab.Owner.SelectTab(tab); };
+        tab.Header.MouseDown += delegate(object sender, MouseEventArgs e) { tab.Owner.StartTabDrag(tab, e); };
+        tab.Header.MouseMove += delegate(object sender, MouseEventArgs e) { tab.Owner.MoveTabDrag(tab, e); };
+        tab.Header.Release = delegate(MouseEventArgs e) { tab.Owner.EndTabDrag(tab, e); };
+        tab.Header.MouseCaptureChanged += delegate {
+            // WinForms releases capture while processing button-up, before MouseUp.
+            // Defer cancellation so the release handler can finish the drop first.
+            if (!tab.Header.Capture && !tab.Header.IsDisposed) tab.Header.BeginInvoke(new Action(delegate {
+                if (Control.MouseButtons == MouseButtons.None && tab.Owner.dragging == tab) tab.Owner.CancelTabDrag();
+            }));
+        };
+        tab.CloseButton.Click += async delegate { await tab.Owner.CloseTab(tab); };
+        var tabMenu = new ContextMenuStrip();
+        tabMenu.Items.Add("別ウィンドウに移動", null, delegate { tab.Owner.DetachTab(tab, Cursor.Position); });
+        tabMenu.Items.Add("左へ移動", null, delegate { tab.Owner.ReorderTab(tab, tab.Owner.tabs.IndexOf(tab)-1); });
+        tabMenu.Items.Add("右へ移動", null, delegate { tab.Owner.ReorderTab(tab, tab.Owner.tabs.IndexOf(tab)+1); });
+        tab.Header.ContextMenuStrip = tabMenu;
+        tab.Header.Disposed += delegate { tabMenu.Dispose(); };
         tab.Error = new Label { Dock = DockStyle.Top, Height = 32, BackColor = Color.MistyRose, Visible = false, Text = "ページを読み込めませんでした。接続を確認してF5で再試行してください。" };
         tab.View.Controls.Add(tab.Error);
         tab.View.Dock = DockStyle.Fill; tab.View.Visible = false;
         tab.View.KeyDown += delegate(object sender, KeyEventArgs e)
         {
-            if (QueueShortcut(e.KeyData)) { e.Handled = true; e.SuppressKeyPress = true; }
+            if (tab.Owner.QueueShortcut(e.KeyData)) { e.Handled = true; e.SuppressKeyPress = true; }
         };
-        tabs.Add(tab); content.Controls.Add(tab.View); strip.Controls.Add(tab.Header);
+        tabs.Add(tab); content.Controls.Add(tab.View); strip.Controls.Add(tab.Header); ArrangeHeaders();
         if (activate || selected == null) SelectTab(tab);
         Trace("tab-added", tab);
         try {
@@ -293,10 +312,10 @@ internal sealed class BrowserForm : Form
             { e.State = CoreWebView2PermissionState.Allow; e.SavesInProfile = false; return; }
             if (!trusted) { e.State = CoreWebView2PermissionState.Deny; e.SavesInProfile = false; return; }
             var deferral = e.GetDeferral();
-            BeginInvoke(new Action(delegate {
+            tab.Owner.BeginInvoke(new Action(delegate {
                 try {
-                    Reveal();
-                    e.State = MessageBox.Show(this, "Asana（app.asana.com）からのデスクトップ通知を許可しますか？", "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes
+                    tab.Owner.Reveal();
+                    e.State = MessageBox.Show(tab.Owner, "Asana（app.asana.com）からのデスクトップ通知を許可しますか？", "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes
                         ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
                     e.SavesInProfile = e.State == CoreWebView2PermissionState.Allow;
                 } finally { deferral.Complete(); }
@@ -306,20 +325,19 @@ internal sealed class BrowserForm : Form
             Program.Log("notification-received");
             e.Handled = true; // Avoid a duplicate WebView2 notification.
             var notification = e.Notification;
-            BeginInvoke(new Action(delegate { if (!closing && !tab.Closed) notifications.Enqueue(notification, tab); }));
+            tab.Owner.BeginInvoke(new Action(delegate { if (!tab.Closed) session.Notifications.Enqueue(notification, tab); }));
         };
         Program.Log("browser-pid " + core.BrowserProcessId);
         core.DocumentTitleChanged += delegate
         {
             if (tab.Closed) return;
             string title = core.DocumentTitle;
-            tab.Select.Text = title.Length > 24 ? title.Substring(0, 24) + "…" : title;
-            tab.Select.AccessibleName = title;
-            titles.SetToolTip(tab.Select, title);
+            tab.Header.Text = title; tab.Header.AccessibleName = title;
+            tab.Owner.titles.SetToolTip(tab.Header, title);
         };
         core.NavigationCompleted += delegate(object sender, CoreWebView2NavigationCompletedEventArgs e)
         { if (!tab.Closed) tab.Error.Visible = !e.IsSuccess && !tab.ClosePending && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled;
-          Trace(e.IsSuccess ? "navigation-ok" : "navigation-failed", tab); };
+          tab.Owner.Trace(e.IsSuccess ? "navigation-ok" : "navigation-failed", tab); };
         core.NewWindowRequested += async delegate(object sender, CoreWebView2NewWindowRequestedEventArgs e)
         {
             bool foreground = (ModifierKeys & Keys.Shift) != 0;
@@ -327,43 +345,45 @@ internal sealed class BrowserForm : Form
             var deferral = e.GetDeferral();
             try
             {
-                Trace("new-window-request", tab);
-                BrowserTab child = await CreateTab(foreground);
-                if (child != null && !child.Closed && !closing) e.NewWindow = child.View.CoreWebView2;
+                tab.Owner.Trace("new-window-request", tab);
+                BrowserTab child = await tab.Owner.CreateTab(foreground);
+                if (child != null && !child.Closed && !child.Owner.closing) e.NewWindow = child.View.CoreWebView2;
             }
-            catch (Exception error) { StartupFailure(error); }
+            catch (Exception error) { tab.Owner.StartupFailure(error); }
             finally { try { deferral.Complete(); } catch (InvalidOperationException) { } }
         };
-        core.WindowCloseRequested += delegate { if (!closing) BeginInvoke(new Action(async delegate { await CloseTab(tab); })); };
-        core.ProcessFailed += delegate { if (!tab.Closed && !closing) { tab.Crashed = true; tab.Error.Text = "ページの処理が停止しました。F5で再試行するか、タブを開き直してください。"; tab.Error.Visible = true; } };
+        core.WindowCloseRequested += delegate { if (!tab.Closed) tab.Owner.BeginInvoke(new Action(async delegate { await tab.Owner.CloseTab(tab); })); };
+        core.ProcessFailed += delegate { if (!tab.Closed && !tab.Owner.closing) { tab.Crashed = true; tab.Error.Text = "ページの処理が停止しました。F5で再試行するか、タブを開き直してください。"; tab.Error.Visible = true; } };
         return tab;
     }
 
-    void SelectTab(BrowserTab tab)
+    internal void SelectTab(BrowserTab tab, bool focus = true)
     {
         if (tab.Closed || closing) return;
         selected = tab;
         foreach (var item in tabs)
         {
             item.View.Visible = item == tab;
-            item.Select.BackColor = item == tab ? Color.White : Color.FromArgb(229, 231, 235);
-            item.Select.FlatAppearance.BorderColor = item == tab ? Color.FromArgb(240, 106, 106) : Color.LightGray;
+            item.Header.Selected = item == tab;
+            item.CloseButton.Selected = item == tab; item.CloseButton.BackColor = item == tab ? Color.White : TabButton.Band;
+            item.Header.Divider = tabs.IndexOf(item) + 1 != tabs.IndexOf(tab);
+            item.Header.Invalidate(); item.CloseButton.Invalidate();
         }
         strip.ScrollControlIntoView(tab.Header);
-        tab.View.BringToFront(); tab.View.Focus(); Trace("tab-selected", tab);
+        tab.View.BringToFront(); if (focus) tab.View.Focus(); Trace("tab-selected", tab);
     }
 
     void DisposeTab(BrowserTab tab)
     {
         tab.Closed = true;
         tabs.Remove(tab); content.Controls.Remove(tab.View); strip.Controls.Remove(tab.Header);
-        tab.View.Dispose(); tab.Header.Dispose();
+        tab.View.Dispose(); tab.Header.Dispose(); ArrangeHeaders();
     }
 
     async Task<bool> CloseTab(BrowserTab tab)
     {
         if (tab.Closed) return true;
-        if (closing || tab.ClosePending) return false;
+        if (closing || tab.ClosePending || tab.Owner != this) return false;
         if (tabs.Count == 1 && !exitRequested) { HideToTray(); return true; }
         tab.ClosePending = true;
         try { if (!await LeavePage(tab)) return false; }
@@ -422,6 +442,111 @@ internal sealed class BrowserForm : Form
         }
     }
 
+    internal async Task<bool> ExitWindow()
+    {
+        if (closing) return true;
+        exitRequested = true; windowClosePending = true;
+        try {
+            foreach (var tab in tabs.ToArray()) if (!await CloseTab(tab)) return false;
+            return true;
+        } finally { windowClosePending = false; if (!closing) exitRequested = false; }
+    }
+
+    void ArrangeHeaders()
+    {
+        if (arranging || closing) return;
+        arranging = true;
+        strip.SuspendLayout();
+        try {
+            float scale = DeviceDpi / 96F;
+            int available = Math.Max(1, strip.Width - (int)(48*scale));
+            int width = Math.Max((int)(88*scale), Math.Min((int)(210*scale), available / Math.Max(1,tabs.Count) - (int)(2*scale)));
+            for (int i = 0; i < tabs.Count; i++) {
+                tabs[i].Header.Width = width;
+                strip.Controls.SetChildIndex(tabs[i].Header, i);
+            }
+            strip.Controls.SetChildIndex(plus, tabs.Count);
+            header.Height = (int)(40*scale) + ((width+(int)(2*scale))*tabs.Count > available ? SystemInformation.HorizontalScrollBarHeight : 0);
+        } finally { strip.ResumeLayout(); arranging = false; }
+        strip.Invalidate();
+    }
+
+    void ReorderTab(BrowserTab tab, int index)
+    {
+        if (closing || session.Exiting || tab.ClosePending || tab.Closed) return;
+        int old = tabs.IndexOf(tab);
+        if (old < 0) return;
+        index = Math.Max(0, Math.Min(index, tabs.Count-1));
+        tabs.RemoveAt(old); tabs.Insert(index, tab); ArrangeHeaders();
+        if (selected != null) SelectTab(selected);
+        Program.Log("tab-order " + String.Join(",", tabs.Select(t => t.Id.ToString())));
+    }
+
+    void StartTabDrag(BrowserTab tab, MouseEventArgs e)
+    {
+        if (session.Exiting || tab.ClosePending) return;
+        if (e.Button == MouseButtons.Middle) { BeginInvoke(new Action(async delegate { await CloseTab(tab); })); return; }
+        if (e.Button != MouseButtons.Left) return;
+        SelectTab(tab, false); dragging = tab; dragStart = tab.Header.PointToScreen(e.Location); dragMoved = false;
+        tab.Header.Capture = true;
+    }
+
+    void MoveTabDrag(BrowserTab tab, MouseEventArgs e)
+    {
+        if (dragging != tab) return;
+        Point point = tab.Header.PointToScreen(e.Location);
+        if (Math.Abs(point.X-dragStart.X) > SystemInformation.DragSize.Width || Math.Abs(point.Y-dragStart.Y) > SystemInformation.DragSize.Height) dragMoved = true;
+        if (!dragMoved) return;
+        Point local = strip.PointToClient(point);
+        insertion = strip.ClientRectangle.Contains(local) ? tabs.TakeWhile(t => local.X > t.Header.Left + t.Header.Width/2).Count() : -1;
+        tab.Header.Cursor = insertion < 0 ? Cursors.SizeAll : Cursors.SizeWE; strip.Invalidate();
+    }
+
+    void EndTabDrag(BrowserTab tab, MouseEventArgs e)
+    {
+        if (dragging != tab || e.Button != MouseButtons.Left) return;
+        MoveTabDrag(tab, e);
+        bool moved = dragMoved; int target = insertion; Point point = tab.Header.PointToScreen(e.Location);
+        var safe = strip.RectangleToScreen(strip.ClientRectangle); safe.Inflate(0, 28);
+        CancelTabDrag();
+        if (!moved) return;
+        if (target >= 0) ReorderTab(tab, target > tabs.IndexOf(tab) ? target-1 : target);
+        else if (!safe.Contains(point)) DetachTab(tab, point);
+    }
+
+    void CancelTabDrag()
+    {
+        var tab = dragging; dragging = null; dragMoved = false; insertion = -1;
+        if (tab != null && !tab.Header.IsDisposed) { tab.Header.Cursor = Cursors.Default; tab.Header.Capture = false; }
+        strip.Invalidate();
+    }
+
+    void DetachTab(BrowserTab tab, Point point)
+    {
+        if (closing || session.Exiting || tab.Closed || tab.ClosePending || tab.View.CoreWebView2 == null) return;
+        CancelTabDrag();
+        // Keep the WebView control and its HWND alive. Moving the control does not navigate,
+        // copy cookies, or create a new controller; its child browser remains attached to it.
+        var target = session.CreateWindow(true);
+        target.environment = environment; target.home = home;
+        target.StartPosition = FormStartPosition.Manual;
+        Rectangle area = Screen.FromPoint(point).WorkingArea;
+        target.Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+        target.Location = new Point(Math.Max(area.Left, Math.Min(point.X-100, area.Right-target.Width)),
+            Math.Max(area.Top, Math.Min(point.Y-24, area.Bottom-target.Height)));
+        target.Show();
+        int index = tabs.IndexOf(tab); bool active = selected == tab;
+        tabs.Remove(tab); titles.SetToolTip(tab.Header, null);
+        tab.Owner = target; target.tabs.Add(tab);
+        target.content.Controls.Add(tab.View); target.strip.Controls.Add(tab.Header);
+        target.titles.SetToolTip(tab.Header, tab.Header.Text);
+        ArrangeHeaders(); target.ArrangeHeaders(); target.SelectTab(tab);
+        if (tabs.Count == 0) { selected = null; closing = true; Close(); }
+        else if (active) SelectTab(tabs[Math.Min(index, tabs.Count-1)], false);
+        target.Reveal();
+        target.Trace("tab-detached", tab);
+    }
+
     bool QueueShortcut(Keys keys)
     {
         Keys key = keys & Keys.KeyCode;
@@ -442,6 +567,7 @@ internal sealed class BrowserForm : Form
         else if (keys == (Keys.Alt | Keys.Left)) action = delegate { if (selected != null && selected.View.CanGoBack) selected.View.GoBack(); };
         else if (keys == (Keys.Alt | Keys.Right)) action = delegate { if (selected != null && selected.View.CanGoForward) selected.View.GoForward(); };
         else if (keys == (Keys.Alt | Keys.F4)) action = delegate { Close(); };
+        if (key == Keys.Escape && dragging != null) { CancelTabDrag(); return true; }
         if (action == null) return false;
         BeginInvoke(new Action(delegate { if (!closing) action(); })); return true;
     }

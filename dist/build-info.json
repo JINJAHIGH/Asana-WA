@@ -5,8 +5,7 @@
   "runtime": "installed Evergreen only",
   "unit_tests": "passed",
   "interactive_tests": "see docs/verification.md; not run by build",
-  "icon": "not bundled; permission unconfirmed",
-  "exe_sha256": "7499bd2c3dfd1f4cdfae589c54ab8542b7066ddcc759473e24dd16fa79cc40cb",
-  "exe_bytes": 8654299,
-  "verification": "docs/verification.md"
+  "icon": "user-supplied mark; see assets/README.md",
+  "exe_bytes": 8770475,
+  "exe_sha256": "e092ac5ace20283220c8b2efb710a0ad68008a7a5fc53ffdd0800557c8668f05"
 }

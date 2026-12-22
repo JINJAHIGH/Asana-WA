@@ -13,7 +13,7 @@ $repeat=[Launcher]::Ocean(3)
 if([Convert]::ToBase64String($repeat) -ne [Convert]::ToBase64String($second)) {throw '同じ時刻の描画が一致しません'}
 $renderer=[Launcher+Renderer]::new()
 $logo=$null
-$logoPath=Join-Path $root 'build/brand/asana-official.png'
+$logoPath=Join-Path $root 'assets/asana.png'
 if(Test-Path -LiteralPath $logoPath) {$logo=[Drawing.Image]::FromFile($logoPath)}
 try {
     foreach($scale in @(1.0,1.25,1.5)) {

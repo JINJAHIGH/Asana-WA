@@ -1,5 +1,6 @@
 """隔離venvで試験し、新規生成物だけをdistへ配置する。"""
 import json
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -33,7 +34,7 @@ def build():
     run([python, '-m', 'PyInstaller', '--noconfirm', '--onefile', '--windowed', '--noupx', '--name', 'Asana-WebApp',
          '--distpath', stage / 'package', '--workpath', stage / 'pyinstaller', '--specpath', stage,
          '--version-file', version, '--add-data', str(stage / 'native/Asana-WebApp.exe') + ';native',
-         '--icon', 'NONE', ROOT / 'asana_webapp.py'])
+         '--icon', ROOT / 'assets/asana.ico', ROOT / 'asana_webapp.py'])
     package = stage / 'package'
     write_launcher(package)
     for name in ['LICENSE', 'README.md']:
@@ -43,9 +44,13 @@ def build():
     pyinstaller_license = next((ROOT / '.venv-build/Lib/site-packages').glob('pyinstaller-*.dist-info/licenses/COPYING.txt'))
     shutil.copy2(pyinstaller_license, package / 'licenses/PyInstaller-COPYING.txt')
     shutil.copytree(ROOT / 'docs', package / 'docs')
+    (package / 'assets').mkdir()
+    shutil.copy2(ROOT / 'assets/README.md', package / 'assets/README.md')
     metadata = {'version': '0.1.0', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',
                 'runtime': 'installed Evergreen only', 'unit_tests': 'passed',
-                'interactive_tests': 'see docs/verification.md; not run by build', 'icon': 'not bundled; permission unconfirmed'}
+                'interactive_tests': 'see docs/verification.md; not run by build', 'icon': 'user-supplied mark; see assets/README.md',
+                'exe_bytes': (package / 'Asana-WebApp.exe').stat().st_size,
+                'exe_sha256': hashlib.sha256((package / 'Asana-WebApp.exe').read_bytes()).hexdigest()}
     (package / 'build-info.json').write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     # All compilation/tests precede replacement. Never report old dist as a successful build.
     dist = ROOT / 'dist'

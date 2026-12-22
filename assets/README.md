@@ -1,14 +1,16 @@
-# アイコンの扱い
+# アプリアイコン
 
-配布物には公式素材をまだ同梱していません。https://asana.com/brand の2026-06-25版を確認しましたが、第三者アプリのアイコンへの使用・EXE埋め込み・Git再配布を認める許諾を確認できませんでした。同ページは自作アイコン等へのブランド素材使用を制限しています。
+現在の `asana.png` は、利用者が2026-12-23 JSTの依頼に添付し、加工・各種アイコンへの適用を指定した赤い6枚の花びら状のマークを、imagegenの組み込み画像編集で整えたものです。Asana公式ブランド素材を取得・加工したものではありません。利用者提供素材として扱い、第三者に対する商標権や独占的な権利を主張しません。GitへのPush・公開は保留しています。
 
-利用者の追加指示により、ローカルのランチャー試作には公式のdark logo画像を追加しました。素材とそれを内包するCMDはGit対象外のbuild内だけに保存します。素材は次の公式ページに掲載された画像をPNG形式で取得したものです。外形・配色・背景を変更せず、表示時に縦横比を保って縮小します。
+- 編集: 元画像の形・向き・赤系の配色を保ち、背景を透明化し輪郭を整える。
+- 保存先: `assets/asana.png`。実行時に外部取得しない。
+- 変換: `scripts/build-icons.ps1` がSystem.DrawingでICOへ変換。16/24/32/48/64/128/256pxのRGBA PNGフレームを収録する。
+- 適用先: 配布EXE、内部C#ホスト、ウィンドウ、タスクバー、Alt+Tab、通知領域、起動演出と演出ウィンドウ。
+- タブにはfaviconを表示しない。AsanaのWebコンテンツ内の画像やアイコンは変更しない。
+- 元画像はラスター画像のため、公式SVGとしてのファイルは作らない。
 
-- 掲載ページ: https://asana.com/brand （Logo dark）
-- 取得元: https://assets.asana.biz/transform/875835ba-ecce-4e8a-890d-544916979e7f/logo-primary-dark?format=png&io=transform%3Afill%2Cwidth%3A2560
-- ローカル保存: `build/brand/asana-official.png`
-- 確認日: 2026-12-22
+編集に使用したプロンプト（組み込みimagegen、CLI/APIキー不使用）:
 
-これは再配布の許諾が確認できたことを意味しません。ランタイムでの外部取得はありません。
+> Use case: background-extraction. Edit the supplied small red flower/sun mark into a crisp clean application icon on a truly transparent background. Preserve the exact six red teardrop petals arranged around the hollow center, their orientations, proportions and coral-red color. Remove the off-white textured background and raster noise. Smooth precise antialiased edges, flat clean fills, no outlines, no shadows, no text, no extra petals or dots. Square canvas, centered mark filling 85 percent of canvas, appropriate for Windows application icons. The source image is the edit target, preserve its identity.
 
-類似ロゴは作りません。許諾確認後に `asana.png` と `asana.ico`（16/24/32/48/64/128/256px）、利用可能なら `asana.svg` を配置する構成とします。配布向け生成では許諾済み素材がなければロゴ領域は空欄です。Asanaサイト自身が表示するファビコンとは区別します。
+以前の `build/brand/asana-official.png` は公式ブランド素材のローカル調査用であり、現行ランチャー・プレビュー・配布物では参照しない。公式素材の再配布許諾を取得したという意味ではない。

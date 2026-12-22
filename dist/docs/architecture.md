@@ -29,8 +29,20 @@ PyInstaller onefile/windowedのPython起動部が、同梱のC# WinFormsホス�
 
 SDK出典: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50
 
-公式SDKの再配布条件はlicenses/WebView2-LICENSE.txt。EXEへのDLL同梱とともに配布する。Python・PyInstallerのライセンスもdist/licensesへ配置する。Asana公式素材は公開許諾未確認につきローカル演出プレビューだけに使用する。
+公式SDKの再配布条件はlicenses/WebView2-LICENSE.txt。EXEへのDLL同梱とともに配布する。Python・PyInstallerのライセンスもdist/licensesへ配置する。現行アイコンは利用者の添付画像を加工したもの（assets/README.md）。旧Asana公式素材は配布物・プレビューとも参照しない。
 
 ## セキュリティ・データ境界
 
 通常Edgeの既定プロファイルは共有しない。新方式はWebView2がアプリ専用の保存先を管理する。認証情報の独自収集・コピー・ログ記録を行わない。外部ページの操作をローカルページから行う設計ではない。リモートデバッグ、通信傍受、CORS/CSP無効化、拡張機能、グローバル入力フック、管理ポリシー変更は使わない。実行時のSDK取得はない。
+
+## タブデザイン・複数ウィンドウ
+
+`TabHeader.cs` がWinForms Buttonを描画し、グレー帯、白い角丸の選択タブ、非選択タブの区切り、タブ内の×を構成する。faviconは取得・表示しない。＋はFlowLayoutPanel内で最後のタブに続ける。幅を縮めても収まらないときだけ横スクロール用の高さを確保する。
+
+ドラッグはタブコントロール内のマウスイベントとCaptureだけを使い、イベント時点の座標からドロップ位置を求める。システム全体の入力フックは使わない。小さな移動はクリックとして扱い、Esc/キャプチャ喪失で解除する。左右移動と切り離しはタブの右クリックメニューからも可能。Webコンテンツ内のメニューには手を加えない。
+
+`AppSession`（ApplicationContext）が全BrowserForm・共有Environment・単一のNotifyIcon・通知ブリッジ・二重起動イベントを管理する。切り離し時は同じWebView2コントロールとその子HWNDを別Formのcontentへ移す。Controllerやページは作り直さず、Navigateもしない。SDKのWinFormsコントロール自身の親管理を使用し、外部EdgeのHWNDをSetParentする旧試作とは異なる。非同期イベントはBrowserTab.Ownerを参照するため、移動後のリンク・通知・終了操作は新しいウィンドウに届く。
+
+最後のタブを移動して空になった元ウィンドウは破棄する。ウィンドウが残る限りApplicationContextは継続する。各ウィンドウの×・最後のタブを閉じる操作は従来どおりその画面を隠して保持。「終了」は全ウィンドウのbeforeunloadを順に処理し、キャンセルがあればそこで停止する（すでに閉じたタブは復元しない）。切り離したタブの他ウィンドウへの再結合は未実装。
+
+現在の資料: [WebView2 parent window](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controller)、[WinFormsカスタム描画](https://learn.microsoft.com/en-us/dotnet/desktop/winforms/controls/custom-painting-drawing)。Context7で資料を確認し、WinFormsコントロール移動については入力保持と追加ナビゲーションなしを実機でも確認する。

@@ -9,6 +9,8 @@ def launcher_text(preview=False, preview_logo=None):
     source = (ROOT / 'asana_webapp/native/Launcher.cs').read_text(encoding='utf-8-sig')
     logo = Path(preview_logo) if preview and preview_logo else ROOT / 'assets/asana.png'
     png = base64.b64encode(logo.read_bytes()).decode('ascii') if logo.is_file() else ''
+    icon = ROOT / 'assets/asana.ico'
+    ico = base64.b64encode(icon.read_bytes()).decode('ascii') if icon.is_file() else ''
     # パスをPowerShellのコード文字列に展開しない。UNCでも作業フォルダ変更は不要。
     header = '''@echo off
 setlocal DisableDelayedExpansion
@@ -23,6 +25,7 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms,System.Drawing,System.Core -TypeDefinition @'
 '''
     return (header + source + "\n'@\n" +
+            f"[Launcher]::IconBytes=[Convert]::FromBase64String('{ico}')\n" +
             f"[Launcher]::Launch($env:ASANA_WA_TARGET,[Convert]::FromBase64String('{png}'),${str(preview).lower()})\n").replace('\n', '\r\n')
 
 
@@ -37,7 +40,6 @@ if __name__ == '__main__':
     if '--preview' in sys.argv:
         folder = ROOT / 'build'
         folder.mkdir(exist_ok=True)
-        local_logo = folder / 'brand/asana-official.png'
-        (folder / 'Asana-WebApp_PREVIEW.cmd').write_bytes(launcher_text(True, local_logo).encode('utf-8'))
+        (folder / 'Asana-WebApp_PREVIEW.cmd').write_bytes(launcher_text(True).encode('utf-8'))
     else:
         write_launcher(ROOT / 'dist')
