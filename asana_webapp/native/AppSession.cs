@@ -36,6 +36,7 @@ internal sealed class AppSession : ApplicationContext
         menu.Items.Add("Asanaを表示", null, delegate { Reveal(); });
         menu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in Windows.ToArray()) window.Reveal(); });
         menu.Items.Add("新しいタブ", null, async delegate { var window = Reveal(); if (window != null) await window.OpenHome(); });
+        menu.Items.Add("Windows通知を試験", null, delegate { tray.ShowBalloonTip(8000, "Asana WebApp 通知試験", "Windows通知の試験です。", ToolTipIcon.Info); });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("終了", null, async delegate { await ExitApplication(); });
         tray.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Reveal(); };
