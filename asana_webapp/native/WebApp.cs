@@ -184,9 +184,9 @@ internal sealed class BrowserForm : Form
         Controls.Add(content); Controls.Add(header);
         appMenu.Items.Add("Asanaを表示", null, delegate { Reveal(); });
         appMenu.Items.Add("新しいタブ", null, async delegate { Reveal(); await OpenHome(); });
-        appMenu.Items.Add("Windows通知を試験", null, delegate { session.TestWindowsNotification(); });
+        appMenu.Items.Add("Windows通知を試験", null, delegate { session.Notifications.TestWindowsNotification(); });
         appMenu.Items.Add("通知について", null, delegate {
-            MessageBox.Show(this, "Asana側でデスクトップ通知を有効にし、通知許可の確認で「はい」を選択してください。\nWeb通知はアプリが画面下中央に10秒間表示します。Windowsの応答不可中も表示されます。\n画面を閉じてもAsanaは接続を維持します。「終了」後やPCのスリープ中は通知を受信できません。", "Asana WebApp");
+            MessageBox.Show(this, "Asana側でデスクトップ通知を有効にし、通知許可の確認で「はい」を選択してください。\nこの起動中のWeb通知受信数は " + session.Notifications.Received + " 件、Windowsへの送信数は " + session.Notifications.Submitted + " 件です。\n画面を閉じてもAsanaは接続を維持します。「終了」後やPCのスリープ中は通知を受信できません。", "Asana WebApp");
         });
         appMenu.Items.Add(new ToolStripSeparator());
         appMenu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in session.Windows.ToArray()) window.Reveal(); });
@@ -200,7 +200,7 @@ internal sealed class BrowserForm : Form
                 home = Program.TestMode ? "https://tests.asana-wa.invalid/tabs.html" : "https://app.asana.com";
                 if (!detached && Program.TestMode && Environment.GetEnvironmentVariable("ASANA_WA_TEST_NOTIFICATIONS") == "1")
                 {
-                    session.TestWindowsNotification();
+                    session.Notifications.TestWindowsNotification();
                     home += "#notifications";
                 }
                 if (!detached) await OpenHome();

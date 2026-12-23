@@ -3,49 +3,8 @@ using System.Collections.Generic;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 
-using System.Drawing;
-
-internal sealed class NotificationPopup : Form
-{
-    protected override bool ShowWithoutActivation { get { return true; } }
-
-    internal NotificationPopup(string title, string body, Action open)
-    {
-        Text = "Asana WebApp 通知";
-        FormBorderStyle = FormBorderStyle.None;
-        // Expose the popup to the window picker during automated visual checks.
-        ShowInTaskbar = Program.TestMode && Environment.GetEnvironmentVariable("ASANA_WA_TEST_NOTIFICATIONS") == "1";
-        TopMost = true;
-        StartPosition = FormStartPosition.Manual;
-        BackColor = Color.FromArgb(35, 36, 42);
-        ForeColor = Color.White;
-        Font = SystemFonts.MessageBoxFont;
-        Rectangle area = Screen.PrimaryScreen.WorkingArea;
-        int unit = Font.Height;
-        int width = Math.Min(23 * unit, area.Width - 24);
-        ClientSize = new Size(width, 8 * unit);
-        Location = new Point(area.Left + (area.Width - Width) / 2, area.Bottom - Height - 12);
-        var close = new Button { Text = "×", AccessibleName = "通知を閉じる",
-            FlatStyle = FlatStyle.Flat, Bounds = new Rectangle(width - 2 * unit, 0, 2 * unit, 2 * unit) };
-        close.FlatAppearance.BorderSize = 0;
-        close.Click += delegate { Close(); };
-        Controls.Add(close);
-        Controls.Add(new Panel { Dock = DockStyle.Left, Width = 4, BackColor = Color.FromArgb(255, 83, 105) });
-        AddLine("Asana WebApp", unit, unit / 2, width - 4 * unit, unit + unit / 2, open);
-        AddLine(title, unit, 2 * unit, width - 2 * unit, 2 * unit, open);
-        AddLine(body, unit, 4 * unit, width - 2 * unit, 3 * unit, open);
-        Click += delegate { open(); };
-    }
-
-    void AddLine(string text, int x, int y, int width, int height, Action open)
-    {
-        var label = new Label { Text = text, UseMnemonic = false, AutoEllipsis = true,
-            Bounds = new Rectangle(x, y, width, height), Cursor = Cursors.Hand };
-        label.Click += delegate { open(); };
-        Controls.Add(label);
-    }
-}
-
+// Use the Windows notification-area API already used by Potion.
+// Notification text lives only in memory; no independent history/database is kept.
 internal sealed class NotificationBridge : IDisposable
 {
     sealed class Item
@@ -56,19 +15,31 @@ internal sealed class NotificationBridge : IDisposable
         internal DateTime Started;
         internal EventHandler<object> CloseHandler;
     }
-    NotificationPopup popup;
+    readonly NotifyIcon tray;
     readonly Action<BrowserTab> reveal;
     readonly Queue<Item> pending = new Queue<Item>();
     readonly Timer timer = new Timer();
     Item current;
+    internal int Received { get; private set; }
+    internal int Submitted { get; private set; }
 
-    internal NotificationBridge(Action<BrowserTab> show)
+    internal void TestWindowsNotification()
     {
-        reveal = show;
-        timer.Interval = 250;
+        if (pending.Count >= 32) return;
+        pending.Enqueue(new Item());
+        if (current == null) ShowNext();
+    }
+
+    internal NotificationBridge(NotifyIcon icon, Action<BrowserTab> show)
+    {
+        tray = icon; reveal = show;
+        tray.BalloonTipShown += Shown;
+        tray.BalloonTipClicked += Clicked;
+        tray.BalloonTipClosed += Closed;
+        timer.Interval = 500;
         timer.Tick += delegate {
-            if (current != null && (current.Cancelled || current.Tab.Closed ||
-                (DateTime.UtcNow - current.Started).TotalSeconds >= 10)) Finish();
+            // Windows may suppress notifications. Never claim they were shown without its callback.
+            if (current != null && (DateTime.UtcNow - current.Started).TotalSeconds >= 12) Finish();
             if (current == null) ShowNext();
         };
         timer.Start();
@@ -76,6 +47,7 @@ internal sealed class NotificationBridge : IDisposable
 
     internal void Enqueue(CoreWebView2Notification notification, BrowserTab tab)
     {
+        Received++;
         if (pending.Count >= 32 || tab.Closed) return;
         var item = new Item { Notification = notification, Tab = tab };
         item.CloseHandler = delegate { item.Cancelled = true; };
@@ -88,47 +60,63 @@ internal sealed class NotificationBridge : IDisposable
         while (pending.Count > 0)
         {
             current = pending.Dequeue();
-            if (current.Cancelled || current.Tab.Closed) { Finish(); continue; }
+            bool test = current.Notification == null;
+            if (!test && (current.Cancelled || current.Tab.Closed)) { Finish(); continue; }
             current.Started = DateTime.UtcNow;
-            string title = current.Notification.Title ?? "Asana WebApp";
-            string body = current.Notification.Body ?? "";
-            popup = new NotificationPopup(title, String.IsNullOrWhiteSpace(body) ? "新しい通知があります。" : body, Clicked);
-            popup.FormClosed += delegate { Finish(); };
-            popup.Show();
-            current.Shown = true;
-            Report(current.Notification.ReportShown);
-            Program.Log("popup-visible " + popup.Visible + " " + popup.Bounds);
+            string title = test ? "Asana WebApp 通知試験" : current.Notification.Title;
+            string body = test ? "Windows通知の試験です。" : current.Notification.Body;
+            if (String.IsNullOrWhiteSpace(title)) title = "Asana WebApp";
+            if (String.IsNullOrWhiteSpace(body)) body = "新しい通知があります。";
+            tray.ShowBalloonTip(8000, Shorten(title, 63), Shorten(body, 255), ToolTipIcon.Info);
+            if (!test) Submitted++;
+            Program.Log(test ? "windows-submitted" : "web-submitted");
             return;
         }
     }
 
+    static string Shorten(string value, int length)
+    { return value.Length > length ? value.Substring(0, length - 1) + "…" : value; }
     static void Report(Action action)
     { try { action(); } catch (InvalidOperationException) { } catch (System.Runtime.InteropServices.COMException) { } }
 
-    void Clicked()
+    void Shown(object sender, EventArgs e)
     {
-        if (current == null || current.Cancelled || current.Tab.Closed) return;
+        if (current == null || current.Cancelled) return;
+        current.Shown = true;
+        if (current.Notification != null) Report(current.Notification.ReportShown);
+        Program.Log(current.Notification == null ? "windows-shown-event" : "web-shown-event");
+    }
+
+    void Clicked(object sender, EventArgs e)
+    {
+        if (current == null || current.Cancelled) return;
+        if (current.Tab == null || current.Tab.Closed) { Finish(); return; }
         reveal(current.Tab);
-        Report(current.Notification.ReportClicked);
-        Program.Log("popup-clicked");
+        if (current.Shown) Report(current.Notification.ReportClicked);
         Finish();
     }
+
+    void Closed(object sender, EventArgs e) { Finish(); }
 
     void Finish()
     {
         if (current == null) return;
         var item = current;
         current = null;
-        if (popup != null) { popup.Dispose(); popup = null; }
+        if (item.Notification == null) return;
         if (item.Shown && !item.Cancelled && !item.Tab.Closed) Report(item.Notification.ReportClosed);
         Report(delegate { item.Notification.CloseRequested -= item.CloseHandler; });
-        Program.Log("popup-finished");
     }
 
     public void Dispose()
     {
         timer.Dispose();
+        tray.BalloonTipShown -= Shown; tray.BalloonTipClicked -= Clicked; tray.BalloonTipClosed -= Closed;
         Finish();
-        while (pending.Count > 0) { var item = pending.Dequeue(); Report(delegate { item.Notification.CloseRequested -= item.CloseHandler; }); }
+        while (pending.Count > 0)
+        {
+            current = pending.Dequeue();
+            Finish();
+        }
     }
 }

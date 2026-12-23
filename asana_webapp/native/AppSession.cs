@@ -30,15 +30,13 @@ internal sealed class AppSession : ApplicationContext
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var source = new Icon(stream)) Icon = (Icon)source.Clone();
         tray = new NotifyIcon { Icon = Icon, Text = "Asana WebApp 0.1.0", ContextMenuStrip = menu, Visible = true };
-        Notifications = new NotificationBridge(delegate(BrowserTab tab) {
+        Notifications = new NotificationBridge(tray, delegate(BrowserTab tab) {
             if (!tab.Closed) { tab.Owner.Reveal(); tab.Owner.SelectTab(tab); }
         });
         menu.Items.Add("Asanaを表示", null, delegate { Reveal(); });
         menu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in Windows.ToArray()) window.Reveal(); });
         menu.Items.Add("新しいタブ", null, async delegate { var window = Reveal(); if (window != null) await window.OpenHome(); });
-        tray.BalloonTipShown += delegate { Program.Log("windows-shown-event"); };
-        tray.BalloonTipClosed += delegate { Program.Log("windows-closed-event"); };
-        menu.Items.Add("Windows通知を試験", null, delegate { TestWindowsNotification(); });
+        menu.Items.Add("Windows通知を試験", null, delegate { Notifications.TestWindowsNotification(); });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("終了", null, async delegate { await ExitApplication(); });
         tray.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Reveal(); };
@@ -46,12 +44,6 @@ internal sealed class AppSession : ApplicationContext
         activation.Tick += delegate { if (Program.ShowEvent.WaitOne(0)) Reveal(); };
         activation.Start();
         CreateWindow(false).Show();
-    }
-
-    internal void TestWindowsNotification()
-    {
-        tray.ShowBalloonTip(8000, "Asana WebApp 通知試験", "Windows通知の試験です。", ToolTipIcon.Info);
-        Program.Log("windows-submitted");
     }
 
     internal int NextTabId() { return ++nextTab; }

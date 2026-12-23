@@ -7,17 +7,39 @@
 <p><label><input type="checkbox" id="guard">終了確認を有効にする（試験用）</label></p>
 <p><button onclick="window.open('tabs.html?popup')">ポップアップを新規タブで開く</button></p>
 <p><a href="https://example.com/">外部リンク（example.com）</a></p>
-<p><button onclick="Notification.requestPermission().then(p => { document.querySelector('output').textContent='通知の許可: ' + p; if (p==='granted') new Notification('Asana-WA 通知試験', {body:'即時の試験通知です。'}); })">今すぐWeb通知を試験</button></p>
-<p><button onclick="Notification.requestPermission().then(p => { if(p==='granted') { document.querySelector('output').textContent='20秒後に通知'; setTimeout(() => new Notification('Asana-WA 通知試験', {body:'業務データを含まない試験通知です。'}), 20000); } })">20秒後に試験通知</button></p>
+<p><button id="instant">今すぐWeb通知を試験</button>
+<button id="delayed">20秒後に試験通知</button></p>
+<output id="result"></output>
 <script>
 document.title += location.search;
-if (location.hash === '#notifications') {
-    setTimeout(async () => {
-        if (await Notification.requestPermission() === 'granted') {
-            new Notification('Asana-WA 通知試験', {body: '即時の試験通知です。'});
-            new Notification('Asana-WA 連続通知試験', {body: '2件目の試験通知です。'});
+const result = document.querySelector('#result');
+async function notify(delay) {
+    try {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+            result.textContent = '通知の許可状態 ' + permission;
+            return;
         }
-    }, 3000);
+        if (delay) {
+            result.textContent = '20秒後に通知';
+            await new Promise(resolve => setTimeout(resolve, delay));
+        }
+        result.textContent = 'Windowsの表示イベントを待っています';
+        const notice = new Notification('Asana-WA 通知試験', {
+            body: delay ? '20秒後の試験通知です。' : '即時の試験通知です。'
+        });
+        notice.onshow = () => result.textContent = 'Windowsから表示イベントを受信しました';
+        notice.onerror = () => result.textContent = '通知に失敗しました';
+    } catch (error) {
+        result.textContent = '通知に失敗しました ' + error.name;
+    }
+}
+const instant = document.querySelector('#instant');
+instant.onclick = () => notify(0);
+document.querySelector('#delayed').onclick = () => notify(20000);
+if (location.hash === '#notifications') {
+    setTimeout(() => instant.click(), 3000);
+    setTimeout(() => instant.click(), 4000);
 }
 addEventListener('beforeunload', e => { if (document.querySelector('#guard').checked) { e.preventDefault(); e.returnValue = ''; } });
 </script>
