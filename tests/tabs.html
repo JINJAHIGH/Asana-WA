@@ -11,6 +11,14 @@
 <p><button onclick="Notification.requestPermission().then(p => { if(p==='granted') { document.querySelector('output').textContent='20秒後に通知'; setTimeout(() => new Notification('Asana-WA 通知試験', {body:'業務データを含まない試験通知です。'}), 20000); } })">20秒後に試験通知</button></p>
 <script>
 document.title += location.search;
+if (location.hash === '#notifications') {
+    setTimeout(async () => {
+        if (await Notification.requestPermission() === 'granted') {
+            new Notification('Asana-WA 通知試験', {body: '即時の試験通知です。'});
+            new Notification('Asana-WA 連続通知試験', {body: '2件目の試験通知です。'});
+        }
+    }, 3000);
+}
 addEventListener('beforeunload', e => { if (document.querySelector('#guard').checked) { e.preventDefault(); e.returnValue = ''; } });
 </script>
 <div style="height:1800px;background:linear-gradient(white,lightblue)">スクロール保持の試験</div>
