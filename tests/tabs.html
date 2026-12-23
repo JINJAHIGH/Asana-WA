@@ -28,8 +28,14 @@ async function notify(delay) {
         const notice = new Notification('Asana-WA 通知試験', {
             body: delay ? '20秒後の試験通知です。' : '即時の試験通知です。'
         });
-        notice.onshow = () => result.textContent = 'Windowsから表示イベントを受信しました';
-        notice.onerror = () => result.textContent = '通知に失敗しました';
+        notice.onshow = () => {
+            result.textContent = 'Windowsから表示イベントを受信しました';
+            if (location.hash === '#notifications') document.title = 'test-show';
+        };
+        notice.onerror = () => {
+            result.textContent = '通知に失敗しました';
+            if (location.hash === '#notifications') document.title = 'test-error';
+        };
     } catch (error) {
         result.textContent = '通知に失敗しました ' + error.name;
     }
@@ -39,7 +45,10 @@ instant.onclick = () => notify(0);
 document.querySelector('#delayed').onclick = () => notify(20000);
 if (location.hash === '#notifications') {
     setTimeout(() => instant.click(), 3000);
-    setTimeout(() => instant.click(), 4000);
+    setTimeout(() => {
+        document.title = 'Asana-WA タブ試験';
+        document.querySelector('#delayed').click();
+    }, 15000);
 }
 addEventListener('beforeunload', e => { if (document.querySelector('#guard').checked) { e.preventDefault(); e.returnValue = ''; } });
 </script>

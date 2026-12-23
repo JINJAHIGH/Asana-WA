@@ -259,8 +259,35 @@ internal sealed class BrowserForm : Form
     internal async Task OpenHome()
     {
         if (closing || windowClosePending || session.Exiting || environment == null) return;
-        try { BrowserTab tab = await CreateTab(true); if (tab != null) tab.View.CoreWebView2.Navigate(home); }
+        try
+        {
+            BrowserTab tab = await CreateTab(true);
+            if (tab == null) return;
+            var core = tab.View.CoreWebView2;
+            if (!Program.TestMode && tab.Id == 1)
+                await CheckNotificationPermission(core.Profile);
+            if (!tab.Closed && !closing && !session.Exiting) core.Navigate(home);
+        }
         catch (Exception e) { StartupFailure(e); }
+    }
+
+    async Task CheckNotificationPermission(CoreWebView2Profile profile)
+    {
+        const string origin = "https://app.asana.com";
+        var kind = CoreWebView2PermissionKind.Notifications;
+        try
+        {
+            var settings = await profile.GetNonDefaultPermissionSettingsAsync();
+            if (closing || session.Exiting || settings.Any(setting => setting.PermissionKind == kind &&
+                setting.PermissionOrigin.TrimEnd('/') == origin)) return;
+            var answer = MessageBox.Show(this, "Asana（app.asana.com）からのデスクトップ通知を許可しますか？",
+                "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            if (answer == DialogResult.Yes)
+                await profile.SetPermissionStateAsync(kind, origin, CoreWebView2PermissionState.Allow);
+        }
+        catch (NotImplementedException) { }
+        catch (COMException) { }
+        catch (InvalidOperationException) { }
     }
 
     async Task<BrowserTab> CreateTab(bool activate)
@@ -314,8 +341,8 @@ internal sealed class BrowserForm : Form
             if (e.PermissionKind != CoreWebView2PermissionKind.Notifications) return;
             Uri origin;
             bool trusted = Uri.TryCreate(e.Uri, UriKind.Absolute, out origin) && origin.Scheme == "https" && origin.Host == "app.asana.com";
-            if (Program.TestMode && origin != null && origin.Host == "tests.asana-wa.invalid")
-            { e.State = CoreWebView2PermissionState.Allow; e.SavesInProfile = false; return; }
+            if (Program.TestMode && origin != null && origin.Scheme == "https" && origin.Host == "tests.asana-wa.invalid")
+            { e.State = CoreWebView2PermissionState.Allow; e.SavesInProfile = true; return; }
             if (!trusted) { e.State = CoreWebView2PermissionState.Deny; e.SavesInProfile = false; return; }
             var deferral = e.GetDeferral();
             tab.Owner.BeginInvoke(new Action(delegate {
@@ -330,14 +357,15 @@ internal sealed class BrowserForm : Form
         core.NotificationReceived += delegate(object sender, CoreWebView2NotificationReceivedEventArgs e) {
             Program.Log("notification-received");
             e.Handled = true; // Avoid a duplicate WebView2 notification.
-            var notification = e.Notification;
-            tab.Owner.BeginInvoke(new Action(delegate { if (!tab.Closed) session.Notifications.Enqueue(notification, tab); }));
+            session.Notifications.Enqueue(e.Notification, tab, e.GetDeferral());
         };
         Program.Log("browser-pid " + core.BrowserProcessId);
         core.DocumentTitleChanged += delegate
         {
             if (tab.Closed) return;
             string title = core.DocumentTitle;
+            if (Program.TestMode && (title == "test-show" || title == "test-error"))
+                Program.Log(title);
             tab.Header.Text = title; tab.Header.AccessibleName = title;
             tab.Owner.titles.SetToolTip(tab.Header, title);
         };

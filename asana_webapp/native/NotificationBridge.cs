@@ -10,7 +10,15 @@ internal sealed class NotificationBridge : IDisposable
     sealed class Item
     {
         internal CoreWebView2Notification Notification;
+        internal CoreWebView2Deferral Deferral;
         internal BrowserTab Tab;
+
+        internal void Complete()
+        {
+            var deferral = Deferral;
+            Deferral = null;
+            if (deferral != null) Report(deferral.Complete);
+        }
         internal bool Shown, Cancelled;
         internal DateTime Started;
         internal EventHandler<object> CloseHandler;
@@ -39,17 +47,18 @@ internal sealed class NotificationBridge : IDisposable
         timer.Interval = 500;
         timer.Tick += delegate {
             // Windows may suppress notifications. Never claim they were shown without its callback.
-            if (current != null && (DateTime.UtcNow - current.Started).TotalSeconds >= 12) Finish();
+            if (current != null && (current.Cancelled || (current.Tab != null && current.Tab.Closed) ||
+                (DateTime.UtcNow - current.Started).TotalSeconds >= 12)) Finish();
             if (current == null) ShowNext();
         };
         timer.Start();
     }
 
-    internal void Enqueue(CoreWebView2Notification notification, BrowserTab tab)
+    internal void Enqueue(CoreWebView2Notification notification, BrowserTab tab, CoreWebView2Deferral deferral)
     {
         Received++;
-        if (pending.Count >= 32 || tab.Closed) return;
-        var item = new Item { Notification = notification, Tab = tab };
+        if (pending.Count >= 32 || tab.Closed) { deferral.Complete(); return; }
+        var item = new Item { Notification = notification, Tab = tab, Deferral = deferral };
         item.CloseHandler = delegate { item.Cancelled = true; };
         notification.CloseRequested += item.CloseHandler;
         pending.Enqueue(item);
@@ -82,9 +91,11 @@ internal sealed class NotificationBridge : IDisposable
     void Shown(object sender, EventArgs e)
     {
         if (current == null || current.Cancelled) return;
-        current.Shown = true;
-        if (current.Notification != null) Report(current.Notification.ReportShown);
-        Program.Log(current.Notification == null ? "windows-shown-event" : "web-shown-event");
+        var item = current;
+        item.Shown = true;
+        if (item.Notification != null) Report(item.Notification.ReportShown);
+        item.Complete();
+        Program.Log(item.Notification == null ? "windows-shown-event" : "web-shown-event");
     }
 
     void Clicked(object sender, EventArgs e)
@@ -103,6 +114,7 @@ internal sealed class NotificationBridge : IDisposable
         if (current == null) return;
         var item = current;
         current = null;
+        item.Complete();
         if (item.Notification == null) return;
         if (item.Shown && !item.Cancelled && !item.Tab.Closed) Report(item.Notification.ReportClosed);
         Report(delegate { item.Notification.CloseRequested -= item.CloseHandler; });
