@@ -15,9 +15,9 @@ internal static class TransferTests
 {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     static readonly bool VerifyNotifications = Environment.GetEnvironmentVariable("ASANA_WA_VERIFY_NOTIFICATIONS") == "1";
-    static List<BrowserTab> Tabs(BrowserForm form) { return (List<BrowserTab>)typeof(BrowserForm).GetField("tabs", Private).GetValue(form); }
+    internal static List<BrowserTab> Tabs(BrowserForm form) { return (List<BrowserTab>)typeof(BrowserForm).GetField("tabs", Private).GetValue(form); }
     static void Call(BrowserForm form, string method, params object[] args) { typeof(BrowserForm).GetMethod(method, Private).Invoke(form, args); }
-    static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+    internal static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 
     [STAThread]
     static void Main()
@@ -36,7 +36,7 @@ internal static class TransferTests
                 timer.Stop();
                 try {
                     await Verify(session);
-                    string result = "PASS: transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation, inbox delta";
+                    string result = "PASS: transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation, inbox delta, vertical/compact tabs, bulk close, task names, link validation, local history, settings, templates, Dash isolation";
                     if (VerifyNotifications) result += ", synthetic WebView2 notifications (origin, unread deduplication, EXE mark and notification icon contrast at 16-32px, show, replacement, JS close, simulated click after transfer, inbox parsing and per-story delivery)";
                     File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), result);
                 }
@@ -51,7 +51,7 @@ internal static class TransferTests
         Program.ShowEvent.Dispose();
     }
 
-    static async Task Ready(BrowserTab tab)
+    internal static async Task Ready(BrowserTab tab)
     {
         for (int i = 0; i < 500; i++) {
             if (tab.View.CoreWebView2 != null && tab.View.CoreWebView2.Source.StartsWith("https://tests.asana-wa.invalid/")) {
@@ -338,7 +338,12 @@ internal static class TransferTests
                 "New inbox story was not identified exactly once");
             Check(mirror.Count == rows.Count && mirror[0].Path == path && mirror[0].Recent &&
                 delta.Observe(mirror.Select(m => m.Path).ToList()).Count == 0, "Second tab duplicated an inbox story");
+            bridge.Privacy = ids.Count == 1;
             bridge.DeliverStory(tab, inbox, rows[0]);
+            string payload = ((WindowsToasts)typeof(NotificationBridge).GetField("windows", Private).GetValue(bridge)).TestPayload;
+            Check(bridge.Privacy ? (payload.Contains("新しい通知があります。") && !payload.Contains("Test title") && !payload.Contains("mentioned") && !payload.Contains("Quoted")) :
+                (payload.Contains("Test title") && payload.Contains("mentioned")), "Notification privacy payload mismatch");
+            bridge.Privacy = false;
             Check(bridge.StorySubmitted == before + ids.Count + 1 && !String.IsNullOrEmpty(bridge.LastId) &&
                 !ids.Contains(bridge.LastId), "Each story needs a distinct Windows notification");
             ids.Add(bridge.LastId);
@@ -359,6 +364,9 @@ internal static class TransferTests
         for (int i=0; Tabs(first).Count == 0 && i<500; i++) await Task.Delay(20);
         Check(Tabs(first).Count > 0, "No initial tab after initialization wait");
         await Ready(Tabs(first)[0]); Program.Log("verify-initial-ready");
+        LocalDataTests.Run();
+        await TabLayoutTests.Verify(first);
+        await FeatureTests.Verify(first, session);
         await first.OpenHome(); await first.OpenHome();
         Program.Log("verify-three count=" + Tabs(first).Count);
         var tab = Tabs(first)[1]; await Ready(tab); await Ready(Tabs(first)[2]);

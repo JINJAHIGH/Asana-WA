@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Asana WebApp</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #22252e; --muted: #616879; --edge: #e2e5eb; --surface: #fff;
+  --base: #f8f9fb; --soft: #f0f2f6; --accent: #0866db; --accent-hover: #005bc6;
+  --tint: #e7f0ff; --red: #c53939; --gold: #c68109;
+  --pad: clamp(19px, 2.8vw, 31px);
+  font: 14px/1.52 "Segoe UI Variable", "Yu Gothic UI", Meiryo, sans-serif;
+  color: var(--ink); background: #dce1eb;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; overflow: hidden; user-select: none; }
+h1,h2,h3,p { margin: 0; }
+h1 { font-size: 22px; line-height: 1.34; letter-spacing: -.025em; }
+h2 { font-size: 17px; line-height: 1.5; overflow-wrap: anywhere; }
+h3 { font-size: 13px; font-weight: 600; }
+button, input, textarea { font: inherit; color: inherit; }
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border: 0; border-radius: 8px; padding: 7px 11px; background: transparent;
+  cursor: pointer; white-space: nowrap; font-weight: 500; transition: background .12s, color .12s;
+}
+button:hover { background: #182b4a0c; }
+button:active { background: #182b4a18; }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 3px solid #0b74ec65; outline-offset: -1px;
+}
+input, textarea { background: var(--surface); border: 1px solid #d6dae3; padding: 8px 11px; border-radius: 9px; min-width: 0; width: 100%; }
+input::placeholder, textarea::placeholder { color: #71798a; }
+svg { width: 18px; height: 18px; flex: none; }
+::-webkit-scrollbar { height: 7px; width: 7px; }
+::-webkit-scrollbar-thumb { border-radius: 9px; background: #45516a3d; }
+::-webkit-scrollbar-thumb:hover { background: #45516a6a; }
+.truncate { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.muted { color: var(--muted); font-size: 12px; line-height: 1.55; }
+.circle { padding: 0; width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; color: var(--muted); }
+.btn { background: var(--surface); box-shadow: 0 1px 2px #0c23480d, inset 0 0 0 1px #17233d24; font-size: 13px; }
+.btn:hover { background: #f6f7fa; }
+.primary { background: var(--accent); color: #fff; box-shadow: inset 0 0 0 1px #08245015, 0 1px 3px #0b439122; font-size: 13px; font-weight: 600; }
+.primary:hover { background: var(--accent-hover); }
+.primary:focus-visible { outline-offset: 2px; }
+.danger { color: var(--red); }
+.danger:hover { background: #c5393910; }
+.destructive { color: #fff; background: var(--red); }
+.destructive:hover { background: #af2626; }
+.link { color: var(--accent); font-size: 13px; }
+#backdrop { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: fill; filter: blur(20px) saturate(105%); transform: scale(1.085); pointer-events: none; }
+#veil {
+  position: fixed; inset: 0; display: grid; place-items: center;
+  background: linear-gradient(120deg, #2530474d, #18263e57);
+}
+#panel {
+  width: min(870px, calc(100vw - 60px)); height: min(590px, calc(100vh - 62px));
+  display: grid; grid-template-columns: 188px minmax(0,1fr); grid-template-rows: minmax(0,1fr);
+  overflow: hidden; border-radius: 21px; border: 1px solid #ffffffcd;
+  box-shadow: 0 1px 1px #1520331a, 0 8px 26px #101a3329, 0 26px 76px #101a3345;
+  background: #f9fafce6; position: relative; isolation: isolate;
+}
+#panel[data-page="templates"] { width: min(960px, calc(100vw - 60px)); height: min(635px, calc(100vh - 62px)); }
+#rail {
+  display: flex; flex-direction: column; gap: 15px; border-right: 1px solid #25385a1a;
+  background: linear-gradient(150deg, #fcfcffd9 0%, #e9eff886 54%, #f0edfa99 100%); padding: 21px 12px 15px;
+  overflow: auto; min-width: 0;
+}
+.brand { display: flex; gap: 10px; align-items: center; font-size: 15px; font-weight: 650; letter-spacing: -.025em; margin: 0 6px 7px; }
+.brand img { width: 28px; height: 28px; }
+#nav, #filters { display: flex; flex-direction: column; gap: 3px; }
+#filters:not(:empty) { min-height: 0; overflow-y: auto; }
+#panel[data-page="templates"] #rail { gap: 10px; }
+#panel[data-page="templates"] .rail-note { padding-top: 0; line-height: 1.5; }
+.nav-item, .filter { width: 100%; justify-content: flex-start; text-align: left; min-height: 38px; padding: 6px 10px; gap: 10px; border-radius: 9px; }
+.nav-item[aria-current=page] { background: #106ce5; color: white; box-shadow: 0 2px 4px #075ac521; }
+.nav-item svg { color: #586175; }
+.nav-item[aria-current=page] svg { color: inherit; }
+#filters:not(:empty) { border-top: 1px solid #19294917; padding-top: 13px; }
+.filter { font-size: 13px; gap: 7px; padding: 5px 9px; min-height: 31px; }
+.filter svg { width: 16px; height: 16px; color: var(--muted); }
+.filter[aria-pressed=true] { background: #0b4d9414; color: #094d9f; font-weight: 600; }
+.filter[aria-pressed=true] svg { color: inherit; }
+.filter small { margin-left: auto; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.section-label { font-size: 11.5px; color: var(--muted); margin: 13px 9px 3px; font-weight: 600; }
+.rail-note { margin-top: auto; padding: 6px 7px 0; font-size: 11.5px; color: var(--muted); line-height: 1.7; }
+#main { min-width: 0; display: flex; flex-direction: column; background: var(--base); position: relative; }
+#header { display: flex; align-items: center; padding: 20px var(--pad) 14px; gap: 10px; flex: none; }
+#header h1 { flex: 1; }
+#close { background: #222c420d; }
+#close:hover { background: #222c421b; }
+#page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.page-scroll { overflow-y: auto; padding: 0 var(--pad) 20px; }
+.page-scroll h3 { margin: 7px 3px 8px; }
+.page-scroll h3:not(:first-child) { margin-top: 21px; }
+.group {
+  background: var(--surface); border-radius: 14px; box-shadow: 0 2px 5px #14295505;
+  padding: 0 17px; border: 1px solid var(--edge);
+}
+.setting { display: flex; align-items: center; gap: 13px; min-height: 63px; padding: 11px 0; }
+.setting+.setting { border-top: 1px solid #eceef2; }
+.setting .text { flex: 1; min-width: 0; }
+.setting .text p:first-child { font-weight: 600; }
+.setting .muted { margin-top: 1px; }
+.tile { width: 31px; height: 31px; flex: none; border-radius: 9px; display: grid; place-items: center; color: white; background: linear-gradient(155deg, var(--a), var(--b)); box-shadow: inset 0 1px #ffffff47, inset 0 -1px #12193f12; }
+.tile svg { width: 19px; height: 19px; }
+.blue { --a:#3ea4fc; --b:#186beb; }
+.indigo { --a:#8d88fc; --b:#6454d6; }
+.aqua { --a:#3bc5cc; --b:#0898ac; }
+.coral { --a:#fe7486; --b:#e64256; }
+.green { --a:#55d597; --b:#1b9e70; }
+.orange { --a:#ffa753; --b:#ed7628; }
+.segment { display: flex; flex: none; padding: 3px; gap: 2px; border-radius: 10px; background: #eef0f4; box-shadow: inset 0 0 0 1px #20273606; }
+.segment button { font-size: 13px; padding: 5px 12px; gap: 6px; color: #596272; border-radius: 7px; }
+.segment svg { width: 16px; height: 16px; }
+.segment [aria-pressed=true] { background: white; color: var(--ink); box-shadow: 0 1px 3px #15234421, 0 0px 1px #15234433; }
+.toggle { width: 40px; height: 24px; border-radius: 30px; padding: 2px; flex-shrink: 0; justify-content: flex-start; background: #c9ccd4; transition: background .17s; }
+.toggle:hover { background: #b8bdc7; }
+.toggle::before { content: ""; width: 20px; height: 20px; background: white; border-radius: 50%; box-shadow: 0 1px 3px #1d23344d; transition: transform .17s; }
+.toggle[aria-checked=true] { background: #1477ed; }
+.toggle[aria-checked=true]::before { transform: translateX(16px); }
+.toggle[aria-checked=true]:hover { background: #0966db; }
+.toggle:focus-visible { outline-offset: 2px; }
+.setting:has(.toggle:disabled) .text { opacity: .65; }
+.setting:has(.toggle:disabled) .tile { opacity: .5; }
+.toolbar { display: flex; align-items: center; flex: none; padding: 0 var(--pad) 13px; gap: 10px; }
+.search { position: relative; flex: 1; min-width: 0; }
+.search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); width: 16px; height: 16px; pointer-events: none; }
+.search input { padding: 7px 10px 7px 34px; font-size: 13px; }
+.visit { min-height: 48px; width: 100%; justify-content: flex-start; text-align: left; gap: 12px; padding: 8px 7px; border-radius: 8px; }
+.visit+.visit { border-top: 1px solid var(--soft); }
+.visit:hover { background: #f2f7ff; }
+.visit .source { margin-left: auto; flex: none; padding: 2px 7px; border-radius: 6px; font-size: 11.5px; background: var(--soft); color: var(--muted); }
+.visit .inbox { background: var(--tint); color: #1759a4; }
+.visit time { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
+.visit svg { color: #778295; width: 16px; }
+.visit:hover svg { color: var(--accent); }
+.visit-group { padding: 4px 9px; }
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 160px; height: 100%; text-align: center; color: var(--muted); padding: 10px; }
+.empty svg { width: 30px; height: 30px; margin-bottom: 5px; color: #8994a9; }
+.empty strong { color: var(--ink); font-size: 14px; }
+.empty p { font-size: 12px; }
+.library { display: grid; grid-template-columns: minmax(203px, 36%) minmax(0,1fr); min-height: 0; flex: 1; margin: 0 var(--pad) var(--pad); border-radius: 14px; border: 1px solid var(--edge); background: white; overflow: hidden; }
+.library:has(.empty) { grid-template-columns: 1fr; }
+.catalog { overflow-y: auto; background: #fdfdfe; padding: 7px; border-right: 1px solid var(--edge); }
+.template { display: flex; align-items: center; gap: 1px; padding: 2px 4px 2px 0; border-radius: 9px; position: relative; }
+.template+.template { margin-top: 4px; }
+.template:hover { background: var(--soft); }
+.template.selected { background: var(--tint); }
+.template-title { min-width: 0; flex: 1; text-align: left; align-items: flex-start; flex-direction: column; padding: 9px 5px 9px 10px; gap: 4px; }
+.template-title:hover { background: transparent; }
+.template-title strong { font-size: 13.5px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.template-title .muted { font-size: 11.5px; max-width: 100%; }
+.selected .template-title strong { color: #084fbc; }
+.star { align-self: flex-start; color: #929bae; margin-top: 4px; }
+.star svg { width: 16px; height: 16px; }
+.star[aria-pressed=true] path { stroke: var(--gold); fill: #ffbd36; }
+.preview { display: flex; min-width: 0; min-height: 0; flex-direction: column; }
+.preview-text { padding: 20px 21px 12px; flex: 1; overflow-y: auto; }
+.meta { display: flex; gap: 7px; align-items: center; margin-bottom: 9px; font-size: 11.5px; color: var(--muted); }
+.tag { background: #eceaff; color: #5544ad; font-weight: 600; border-radius: 5px; padding: 2px 7px; white-space: nowrap; }
+.tag.own { background: #e5f6ee; color: #117353; }
+.prompt { border-top: 1px solid #eceef3; margin-top: 14px; padding-top: 13px; white-space: pre-wrap; user-select: text; font-size: 13px; line-height: 1.76; overflow-wrap: anywhere; color: #353b48; }
+.actions { display: flex; align-items: center; gap: 6px; padding: 13px 15px; flex-wrap: wrap; border-top: 1px solid #e6e8ed; }
+.actions button { padding: 7px 9px; font-size: 13px; gap: 5px; }
+.actions .primary { margin-left: auto; padding-inline: 13px; }
+.actions svg { width: 16px; height: 16px; }
+.editor { display: flex; flex-direction: column; gap: 15px; min-height: 0; flex: 1; overflow-y: auto; padding: 0 var(--pad) var(--pad); }
+.fields { display: grid; grid-template-columns: 1.5fr 1fr; gap: 15px; }
+.field { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.field>span { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 13px; }
+.field small { font-size: 11.5px; color: var(--muted); font-weight: normal; }
+.edit-body { flex: 1; min-height: 130px; }
+.edit-body textarea { flex: 1; min-height: 98px; resize: none; line-height: 1.7; font-family: Consolas, "Yu Gothic UI", monospace; padding: 14px; }
+.edit-buttons { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
+.edit-buttons .muted { margin-right: auto; }
+#alert { margin: 0 var(--pad) 8px; border-radius: 8px; padding: 9px 12px; color: #9c2637; background: #ffe8e8; font-size: 13px; }
+#ask { border: 0; color: inherit; width: min(372px, 90vw); margin: auto; padding: 23px; border-radius: 17px; box-shadow: 0 7px 50px #13213d3b; }
+#ask::backdrop { background: #1b253f50; backdrop-filter: blur(6px); }
+#ask p { font-size: 13px; margin: 9px 0 20px; color: var(--muted); overflow-wrap: anywhere; }
+#ask div { display: flex; gap: 9px; justify-content: flex-end; }
+@media(max-width:840px),(max-height:550px) {
+  :root { --pad: 17px; }
+  #panel, #panel[data-page=templates] { width: calc(100vw - 26px); height: calc(100vh - 26px); grid-template-columns: 157px minmax(0,1fr); border-radius: 16px; }
+  #rail { padding: 14px 8px; gap: 10px; }
+  .brand { gap: 7px; font-size: 14px; }
+  .brand img { width: 23px; height: 23px; }
+  #header { padding-block: 13px 10px; }
+  h1 { font-size: 19px; }
+  .group { padding-inline: 12px; }
+  .setting { gap: 10px; }
+  .segment button { padding-inline: 8px; }
+  .library { grid-template-columns: minmax(162px, 35%) minmax(0, 1fr); }
+  .preview-text { padding: 13px; }
+  .actions { padding: 8px; gap: 4px; }
+  .actions button { padding-inline: 6px; }
+  .actions .primary { padding-inline: 9px; }
+}
+@media(max-width:720px) {
+  :root { --pad: 12px; }
+  #panel, #panel[data-page=templates] { grid-template-columns: 138px minmax(0,1fr); }
+  .brand { font-size: 12px; margin-inline: 3px; }
+  .brand img { width: 20px; height: 20px; }
+  .nav-item, .filter { font-size: 12px; gap: 6px; padding-inline: 6px; }
+  .segment svg, .actions svg:not(.danger svg) { display: none; }
+  .library { grid-template-columns: 40% minmax(0, 1fr); }
+  .template-title { padding-left: 7px; }
+  .template-title strong { font-size: 12.5px; }
+  .catalog { padding: 4px; }
+  .tile { width: 26px; height: 26px; }
+  .setting { gap: 9px; }
+  .editor { gap: 10px; }
+  .fields { gap: 8px; }
+  .actions button { font-size: 12px; }
+}
+@media(max-height:550px) { #panel[data-page=templates] .rail-note { display: none; } }
+@media(prefers-reduced-motion:reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<img id="backdrop" alt="" hidden>
+<div id="veil">
+  <section id="panel" role="dialog" aria-modal="true" aria-labelledby="heading" hidden>
+    <aside id="rail">
+      <div class="brand"><img id="app-icon" alt="" hidden><span>Asana WebApp</span></div>
+      <nav id="nav" aria-label="メニュー"></nav>
+      <div id="filters" aria-label="絞り込み"></div>
+      <p id="note" class="rail-note"></p>
+    </aside>
+    <main id="main">
+      <header id="header"><h1 id="heading"></h1><button id="close" type="button" class="circle" aria-label="閉じる" title="閉じる (Esc)"></button></header>
+      <p id="alert" role="alert" hidden></p>
+      <div id="page"></div>
+    </main>
+    <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
+      <h2 id="ask-title"></h2><p id="ask-text"></p>
+      <div><button type="button" class="btn" id="stay" autofocus>キャンセル</button><button type="button" class="destructive" id="proceed"></button></div>
+    </dialog>
+  </section>
+</div>
+<script>
+'use strict';
+const host = window.chrome.webview;
+const byId = id => document.getElementById(id);
+const panel = byId('panel'), page = byId('page'), filters = byId('filters'), ask = byId('ask');
+const icons = {
+  close: 'M6 6l12 12M18 6L6 18',
+  settings: 'M10 2h4l.7 2.6 2 .9L19 4l2.5 3-1.4 2.3.8 2 2.1.7v3l-2.7.6-.9 1.7.7 2.4L17 22l-2.5-1.3-2 .4L11 23H8l-.6-2.6-2-.9L3 20 1 17l1.5-2.6-.4-2-1.7-1V8l2.8-.7L4.5 6l-.4-2 3-1.7 1.8 1.2Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+  history: 'M3.3 8a9.4 9.4 0 1 1-.2 7M3 3v5.5h5.5M12 7v5l3 2',
+  templates: 'M4 3h6v7H3V4a1 1 0 0 1 1-1Zm10 0h6a1 1 0 0 1 1 1v6h-7Zm-11 11h7v7H4a1 1 0 0 1-1-1Zm11 0h7v6a1 1 0 0 1-1 1h-6Z',
+  horizontal: 'M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M2 9h20M10 4v5',
+  vertical: 'M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M9 4v16M2 10h7',
+  compact: 'M3 5h18M3 19h18M6 9l-3 3 3 3M18 9l3 3-3 3M3 12h18',
+  text: 'M4 8V5h16v3M12 5v14M8 19h8',
+  privacy: 'M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1ZM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+  clipboard: 'M8 5H6q-2 0-2 2v12q0 2 2 2h12q2 0 2-2V7q0-2-2-2h-2M8 3h8v4H8ZM8 12h8M8 16h6',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
+  open: 'M6 18 18 6M6 6h12v12',
+  task: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6',
+  add: 'M4 12h16M12 4v16',
+  star: 'M12 2l3 6.4 7 .9-5.1 5 1.2 7-6.1-3.2-6.2 3.2 1.2-7-5-5 7-.9Z',
+  shared: 'M9 11a4 4 0 1 1 0-8 4 4 0 1 1 0 8M2 21v-2a7 6 0 0 1 14 0v2M16 4a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 4 5v2',
+  personal: 'M12 11a4 4 0 1 1 0-8 4 4 0 1 1 0 8M4 21a8 7 0 0 1 16 0Z',
+  folder: 'M3 5H9l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z',
+  edit: 'M5 15 17 3a1.5 1.5 0 0 1 2 0l2 2a1.5 1.5 0 0 1 0 2L9 19l-6 2ZM15 5l4 4',
+  copy: 'M10 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM5 15H3V3h12v2',
+  trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
+  insert: 'M20 5v9H4M10 8l-6 6 6 6'
+};
+const headings = {settings:'設定', history:'閲覧履歴', templates:'テンプレート'};
+let data, current, pending, draft, selected = '', scope = 'all', searchTerm = '', historyTerm = '';
+let rows, listBody, preview;
+
+// All external text, including Markdown, task titles and categories, is plain text.
+function element(tag, cls='', text='') {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  el.textContent = text;
+  return el;
+}
+function icon(key) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width','1.75');
+  path.setAttribute('stroke-linecap','round');
+  path.setAttribute('stroke-linejoin','round');
+  path.setAttribute('d', icons[key]);
+  svg.append(path);
+  return svg;
+}
+function button(label, cls, callback, glyph) {
+  const el = element('button', cls, label);
+  el.type = 'button';
+  if (glyph) el.prepend(icon(glyph));
+  el.addEventListener('click', callback);
+  return el;
+}
+function name(el, title) {
+  el.setAttribute('aria-label', title);
+  el.title = title;
+  return el;
+}
+function blank(glyph, headline, explanation) {
+  const box = element('div', 'empty');
+  box.append(icon(glyph), element('strong', '', headline), element('p', '', explanation));
+  return box;
+}
+function showError(message) {
+  byId('alert').textContent = message || '';
+  byId('alert').hidden = !message;
+}
+function send(action, fields={}) {
+  if (pending && action !== 'close') return;
+  pending = action;
+  host.postMessage({action,...fields});
+}
+function confirmAction(heading, text, action, confirmed) {
+  byId('ask-title').textContent = heading;
+  byId('ask-text').textContent = text;
+  byId('proceed').textContent = action;
+  byId('proceed').onclick = () => { ask.close(); confirmed(); };
+  ask.showModal();
+}
+byId('stay').onclick = () => ask.close();
+function leaveEditor(next) {
+  if (pending === 'save') return;
+  const leave = () => { draft = null; next(); };
+  if (draft?.dirty()) confirmAction('変更を破棄しますか？', '保存していないテンプレートの変更は失われます。', '破棄', leave);
+  else leave();
+}
+function closePanel() { leaveEditor(() => send('close')); }
+byId('close').append(icon('close'));
+byId('close').onclick = closePanel;
+byId('veil').addEventListener('click', e => { if (e.target === e.currentTarget) closePanel(); });
+document.addEventListener('keydown', e => {
+  if (e.isComposing || e.repeat || ask.open) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    if (draft) leaveEditor(() => display('templates')); else closePanel();
+  } else if (e.ctrlKey && e.key === 'Enter' && current === 'templates') {
+    e.preventDefault();
+    if (draft) draft.save(); else if (data.canInsert && selected) send('insert',{id:selected});
+  }
+});
+function display(key) {
+  showError('');
+  current = key;
+  panel.dataset.page = current;
+  byId('heading').textContent = current === 'templates' && data.canInsert ? 'Dash に挿入' : headings[current];
+  const nav = byId('nav');
+  nav.replaceChildren();
+  for (const [value,title] of Object.entries(headings)) {
+    const choice = button(title, 'nav-item', () => leaveEditor(() => display(value)), value);
+    if (value === current) choice.setAttribute('aria-current','page');
+    nav.append(choice);
+  }
+  filters.replaceChildren();
+  page.replaceChildren();
+  byId('note').textContent = {
+    settings:'この PC に自動保存します。',
+    history:'この PC で開いたタスクを新しい順に最大200件表示します。',
+    templates:'共用ファイルの保存先は EXE 横の templates フォルダーです。'
+  }[current];
+  if (current === 'settings') settingsPage();
+  if (current === 'history') historyPage();
+  if (current === 'templates') templatePage();
+}
+function settingsPage() {
+  const body = element('div','page-scroll');
+  page.append(body);
+  function group(title) {
+    const box = element('div','group');
+    body.append(element('h3','',title),box);
+    return box;
+  }
+  function row(parent,glyph,color,title,description) {
+    const item = element('div','setting');
+    const tile = element('div','tile '+color), label = element('div','text');
+    tile.append(icon(glyph));
+    label.append(element('p','',title),element('p','muted',description));
+    item.append(tile,label);
+    parent.append(item);
+    return item;
+  }
+  function change(key, value) {
+    if (value !== data.settings[key]) send('settings',{settings:{...data.settings,[key]:value}});
+  }
+  function toggle(parent,key,glyph,color,title,description,disabled=false) {
+    const el = button('','toggle',()=>change(key,!data.settings[key]));
+    el.setAttribute('role','switch');
+    el.setAttribute('aria-checked',String(data.settings[key]));
+    el.setAttribute('aria-label',title);
+    el.dataset.setting = key;
+    el.disabled = disabled;
+    row(parent,glyph,color,title,description).append(el);
+  }
+  const tabs = group('タブ');
+  const location = row(tabs,'vertical','blue','タブの配置','すべてのウィンドウに適用');
+  const layout = element('div','segment');
+  location.append(layout);
+  for (const vertical of [false,true]) {
+    const control = button(vertical?'縦型':'横型','',()=>change('vertical',vertical),vertical?'vertical':'horizontal');
+    control.dataset.setting = vertical?'vertical':'horizontal';
+    control.setAttribute('aria-pressed',String(data.settings.vertical===vertical));
+    layout.append(control);
+  }
+  toggle(tabs,'compact','compact','indigo','縦型タブを折りたたむ','左のタブバーをコンパクトに表示',!data.settings.vertical);
+  toggle(tabs,'autoName','text','aqua','タスク名を優先して表示','受信トレイでも開いているタスク名をタブに表示');
+  const options = group('通知とプライバシー');
+  toggle(options,'privacy','privacy','coral','通知のプライバシーモード','新着のみを知らせ、タスク名と本文を非表示');
+  toggle(options,'history','history','green','閲覧履歴を保存','開いたタスクの名前とリンクをこの PC に記録');
+  toggle(options,'clipboard','clipboard','orange','クリップボードのリンクを提案','画面に戻ったとき、コピーした Asana リンクを確認');
+}
+const norm = text => text.normalize('NFKC').trim().toLowerCase();
+function toolbar(placeholder, value, update, action) {
+  const bar = element('div','toolbar'), box = element('div','search');
+  const input = element('input');
+  input.type = 'search';
+  input.value = value;
+  input.placeholder = placeholder;
+  input.setAttribute('aria-label',placeholder);
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.oninput = () => update(input.value);
+  box.append(icon('search'),input);
+  bar.append(box,action);
+  page.append(bar);
+}
+function historyPage() {
+  const clear = button('履歴を消去','btn danger',()=>{
+    confirmAction('閲覧履歴を消去しますか？','この PC に保存した閲覧履歴をすべて消去します。Asana のタスクやコメントは残ります。','消去',()=>send('clear'));
+  },'trash');
+  const list = element('div','page-scroll');
+  const update = value => {
+    historyTerm = value;
+    list.replaceChildren();
+    const records = data.history.filter(item=>norm(item.title).includes(norm(value)));
+    if (!records.length) {
+      const empty = data.history.length ? blank('search','一致するタスクはありません','別のキーワードをお試しください。') :
+        data.settings.history ? blank('history','まだ閲覧履歴はありません','タスクを開くとここに表示されます。') :
+        blank('history','履歴の保存はオフです','設定から有効にできます。');
+      list.append(empty);
+      return;
+    }
+    let day,group;
+    for (const record of records) {
+      const [date,time] = record.time.split(' ');
+      if (!group || date !== day) {
+        day = date;
+        group = element('div','group visit-group');
+        list.append(element('h3','',date),group);
+      }
+      const visit = button('','visit',()=>send('open',{url:record.url}),'task');
+      visit.title = record.title;
+      const inbox = record.url.includes('/inbox/');
+      visit.append(element('span','truncate',record.title),
+        element('span',inbox?'source inbox':'source',inbox?'受信トレイ':'直接リンク'),
+        element('time','',time||''),icon('open'));
+      group.append(visit);
+    }
+  };
+  toolbar('タスク名で検索',historyTerm,update,clear);
+  page.append(list);
+  update(historyTerm);
+}
+function categories() {
+  return [...new Set(data.templates.map(t=>t.category))].sort((a,b)=>a.localeCompare(b, 'ja'));
+}
+function matches(item, filter) {
+  switch (filter) {
+    case 'all': return true;
+    case 'favorite': return item.favorite;
+    case 'shared': return item.shared;
+    case 'personal': return !item.shared;
+    default: return filter === 'category:'+item.category;
+  }
+}
+function templateFilters() {
+  const options = [
+    ['all','すべて','templates'],['favorite','お気に入り','star'],
+    ['shared','共用','shared'],['personal','個人用','personal'],
+    ...categories().map(key=>['category:'+key,key,'folder'])
+  ];
+  if (!options.some(([key])=>key===scope)) scope='all';
+  filters.replaceChildren();
+  for (const [key, label, glyph] of options) {
+    if (key===options[4]?.[0]) filters.append(element('p','section-label','カテゴリ'));
+    const el = button('','filter',()=>{
+      scope=key;
+      for (const other of filters.querySelectorAll('button')) other.setAttribute('aria-pressed', String(other===el));
+      updateTemplates();
+    },glyph);
+    const count = data.templates.filter(t=>matches(t,key)).length;
+    el.setAttribute('aria-pressed',String(scope===key));
+    el.title = label;
+    el.append(element('span','truncate',label),element('small','',String(count)));
+    filters.append(el);
+  }
+}
+function templatePage() {
+  templateFilters();
+  const add = button('新規作成','primary',()=>editTemplate(),'add');
+  toolbar('テンプレートを検索',searchTerm,value=>{searchTerm=value;updateTemplates();},add);
+  rows=element('div','library');
+  page.append(rows);
+  updateTemplates();
+}
+function updateTemplates() {
+  const query=norm(searchTerm);
+  const items = data.templates.filter(t=>matches(t,scope)&&
+    (!query||[t.title,t.category,t.body].some(s=>norm(s).includes(query))));
+  rows.replaceChildren();
+  if (!items.length) {
+    selected='';
+    const hint = scope==='favorite' ? 'テンプレートの星をクリックすると、ここに表示されます。' : '「新規作成」から個人用のテンプレートを作成できます。';
+    rows.append(query ? blank('search','一致するテンプレートはありません','カテゴリやキーワードを変えてみてください。') :
+      blank(scope==='favorite'?'star':'templates','テンプレートがありません',hint));
+    return;
+  }
+  listBody=element('div','catalog');
+  preview=element('section','preview');
+  preview.setAttribute('aria-label','テンプレートの内容');
+  rows.append(listBody,preview);
+  const active=items.find(item=>item.id===selected) || items[0];
+  let activeRow;
+  for (const item of items) {
+    const row = element('div','template');
+    const choose = button('','template-title',()=>selectTemplate(item,row));
+    choose.title = item.title;
+    choose.append(element('strong','',item.title),element('span','muted truncate',(item.shared?'共用':'個人用')+' ・ '+item.category));
+    const star = button('','circle star',()=>{selected=item.id;send('favorite',{id:item.id});},'star');
+    star.setAttribute('aria-pressed',String(item.favorite));
+    name(star,item.title+'をお気に入り'+(item.favorite?'から外す':'に追加'));
+    row.append(choose,star);
+    listBody.append(row);
+    if (item===active) activeRow=row;
+  }
+  selectTemplate(active, activeRow);
+  activeRow.scrollIntoView({block:'nearest'});
+}
+function selectTemplate(item,row) {
+  selected = item.id;
+  const last = listBody.querySelector('.selected');
+  if (last) {
+    last.classList.remove('selected');
+    last.firstElementChild.removeAttribute('aria-current');
+  }
+  row.classList.add('selected');
+  row.firstElementChild.setAttribute('aria-current','true');
+  preview.replaceChildren();
+  const text = element('div','preview-text');
+  text.tabIndex=0;
+  const meta = element('div','meta');
+  const category = element('span','truncate',item.category);
+  category.title = item.category;
+  meta.append(element('span','tag'+(item.shared?'':' own'),item.shared?'共用':'個人用'),category,element('span','','· Markdown'));
+  text.append(meta,element('h2','',item.title),element('div','prompt',item.body));
+  const actions = element('div','actions');
+  actions.append(button(item.shared?'個人用に複製':'編集','btn',()=>editTemplate(item),item.shared?'copy':'edit'));
+  if (!item.shared) {
+    const remove = button('','circle danger',()=>{
+      confirmAction('テンプレートを削除しますか？','「'+item.title+'」を個人用から削除します。この操作は取り消せません。','削除',()=>send('delete',{id:item.id}));
+    },'trash');
+    actions.append(name(remove,'削除'));
+  }
+  if (data.canInsert) {
+    const insert = button('Dash に挿入','primary',()=>send('insert',{id:item.id}),'insert');
+    insert.title='自動送信せずに挿入 (Ctrl+Enter)';
+    actions.append(insert);
+  } else {
+    actions.append(element('span','muted','挿入は Dash の入力欄から'));
+  }
+  preview.append(text,actions);
+}
+function editTemplate(source) {
+  showError('');
+  filters.replaceChildren();
+  page.replaceChildren();
+  byId('heading').textContent = source ? source.shared?'個人用に複製':'テンプレートを編集' : 'テンプレートを作成';
+  const editor = element('div','editor'), fields=element('div','fields');
+  function field(parent,label,value,placeholder,max,body=false) {
+    const wrap=element('label','field'+(body?' edit-body':''));
+    const caption=element('span','',label);
+    const input=element(body?'textarea':'input');
+    input.setAttribute('aria-label',label);
+    input.autocomplete='off';
+    input.spellcheck=false;
+    input.value=value;
+    input.placeholder=placeholder;
+    input.maxLength=max;
+    if (body) {
+      const counter=element('small');
+      input.oninput=()=>{counter.textContent=input.value.length.toLocaleString('ja-JP')+' / 12,000';};
+      input.oninput();
+      caption.append(counter);
+    }
+    wrap.append(caption,input);
+    parent.append(wrap);
+    return input;
+  }
+  const title=field(fields,'タイトル',source?.title||'','例　進捗を確認',100);
+  const fallback=scope.startsWith('category:')?scope.slice(9):'';
+  const category=field(fields,'カテゴリ',source?.category||fallback,'未分類',40);
+  const options=element('datalist');
+  options.id='categories';
+  for (const key of categories()) {
+    const opt=element('option');
+    opt.value=key;
+    options.append(opt);
+  }
+  category.setAttribute('list',options.id);
+  editor.append(fields,options);
+  const body=field(editor,'本文（Markdown）',source?.body||'','Dash に依頼する内容を記入してください。',12000,true);
+  const snapshot=()=>({id:source?.id||'',title:title.value,category:category.value,body:body.value});
+  const original=JSON.stringify(snapshot());
+  const save=()=>{
+    if (!title.value.trim()) { showError('タイトルを入力してください。'); title.focus(); return; }
+    if (!body.value.trim()) { showError('本文を入力してください。'); body.focus(); return; }
+    send('save',snapshot());
+  };
+  draft={save,dirty:()=>JSON.stringify(snapshot())!==original};
+  const actions=element('div','edit-buttons');
+  const cancel=button('キャンセル','btn',()=>leaveEditor(()=>display('templates')));
+  const submit=button('保存','primary',save);
+  submit.title='個人用に保存 (Ctrl+Enter)';
+  actions.append(element('span','muted',source?.shared?'共用の原本は変更されません。':'この PC の個人用に保存します。'),cancel,submit);
+  editor.append(actions);
+  page.append(editor);
+  title.focus();
+  title.select();
+}
+function picture(id,uri,prefix) {
+  if (typeof uri!=='string'||!uri.startsWith(prefix)) return;
+  const img=byId(id);
+  img.src=uri;
+  img.hidden=false;
+}
+host.addEventListener('message', e=>{
+  const next=e.data;
+  if (!next||next.type!=='state') return;
+  const action=pending;
+  pending=null;
+  picture('backdrop',next.backdrop,'data:image/jpeg;base64,');
+  picture('app-icon',next.icon,'data:image/png;base64,');
+  const first=!data;
+  data=next;
+  if (first) {
+    current=Object.hasOwn(headings,data.page)?data.page:'settings';
+    panel.hidden=false;
+  }
+  if (action==='save') {
+    if (data.error&&!data.savedId) { showError(data.error); return; }
+    draft=null;
+    selected=data.savedId||'';
+    scope='personal';
+    searchTerm='';
+  }
+  if (action==='clear') historyTerm='';
+  if (action==='settings'&&current==='settings') {
+    const focused=document.activeElement.dataset.setting;
+    const scroll=page.firstElementChild.scrollTop;
+    page.replaceChildren();
+    settingsPage();
+    page.firstElementChild.scrollTop=scroll;
+    for(const el of page.querySelectorAll('[data-setting]')) {
+      if(el.dataset.setting===focused) el.focus({preventScroll:true});
+    }
+  } else if (action==='favorite'&&current==='templates') {
+    const rail=byId('rail'), scroll=rail.scrollTop;
+    templateFilters();
+    rail.scrollTop=scroll;
+    updateTemplates();
+    listBody?.querySelector('.selected .star')?.focus({preventScroll:true});
+  } else if (!draft) display(current);
+  showError(data.error);
+});
+send('ready');
+</script>
+</body>
+</html>

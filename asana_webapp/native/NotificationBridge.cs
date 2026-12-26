@@ -56,6 +56,7 @@ internal sealed class NotificationBridge : IDisposable
     internal int MarkChanges { get; private set; }
     internal int ActiveCount { get { return active.Count; } }
     internal string LastId { get; private set; }
+    internal bool Privacy { get; set; }
     internal bool UnreadEnabled
     {
         get { return unreadEnabled; }
@@ -315,6 +316,10 @@ internal sealed class NotificationBridge : IDisposable
 
     bool Submit(Item item, string title, string body, bool silent, bool requireInteraction, bool quietUpdate)
     {
+        if (Privacy) {
+            title = "Asana WebApp";
+            body = "新しい通知があります。";
+        }
         if (active.Count >= 64) Finish(active.Values.OrderBy(i => i.Created).First().Id, true);
         active.Add(item.Id, item);
         if (!windows.Show(item.Id, Clean(title, 256, "Asana WebApp"), Clean(body, 2048, "新しい通知があります。"),

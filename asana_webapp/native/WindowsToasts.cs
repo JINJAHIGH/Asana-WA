@@ -40,6 +40,9 @@ internal sealed class WindowsToasts : IDisposable
     readonly Action<string> clicked, dismissed, failed;
     readonly Control dispatcher = new Control();
     ToastNotifier notifier;
+#if TRANSFER_TESTS
+    internal string TestPayload;
+#endif
     string iconPath;
     int cookie;
     bool initialized, disposed;
@@ -166,6 +169,9 @@ internal sealed class WindowsToasts : IDisposable
             toast.Activated += OnActivated;
             toast.Dismissed += OnDismissed;
             toast.Failed += OnFailed;
+#if TRANSFER_TESTS
+            TestPayload = toast.Content.GetXml();
+#endif
             notifier.Show(toast);
             FailureReason = null;
             return true;

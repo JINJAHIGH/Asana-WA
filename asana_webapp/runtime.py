@@ -31,7 +31,8 @@ def failure():
 def main():
     try:
         with tempfile.TemporaryDirectory(prefix='Asana-WA-', ignore_cleanup_errors=True) as directory:
-            environment = dict(os.environ, ASANA_WA_PAYLOAD_DIR=directory)
+            root = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parents[1]
+            environment = dict(os.environ, ASANA_WA_PAYLOAD_DIR=directory, ASANA_WA_APP_DIR=str(root))
             # No shell, no Edge detection/termination, no global settings or profile copying.
             with subprocess.Popen([str(host_path()), *sys.argv[1:]], env=environment,
                                   creationflags=subprocess.CREATE_NO_WINDOW) as process:

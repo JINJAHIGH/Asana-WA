@@ -44,6 +44,7 @@ def build():
     pyinstaller_license = next((ROOT / '.venv-build/Lib/site-packages').glob('pyinstaller-*.dist-info/licenses/COPYING.txt'))
     shutil.copy2(pyinstaller_license, package / 'licenses/PyInstaller-COPYING.txt')
     shutil.copytree(ROOT / 'docs', package / 'docs')
+    shutil.copytree(ROOT / 'templates', package / 'templates')
     (package / 'assets').mkdir()
     shutil.copy2(ROOT / 'assets/README.md', package / 'assets/README.md')
     metadata = {'version': '0.1.0', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',

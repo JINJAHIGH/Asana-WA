@@ -17,6 +17,8 @@ internal sealed class AppSession : ApplicationContext
     internal readonly List<BrowserForm> Windows = new List<BrowserForm>();
     internal readonly Icon Icon;
     internal readonly NotificationBridge Notifications;
+    internal readonly LocalData Data;
+    internal uint ClipboardSequence;
     internal bool Exiting;
     readonly NotifyIcon tray;
     readonly ContextMenuStrip menu = new ContextMenuStrip();
@@ -27,6 +29,9 @@ internal sealed class AppSession : ApplicationContext
 
     internal AppSession()
     {
+        var directory = Program.TestMode ? Path.Combine(Program.PayloadDirectory, "TestSettings") :
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Asana-WA");
+        Data = new LocalData(directory, Environment.GetEnvironmentVariable("ASANA_WA_APP_DIR") ?? AppDomain.CurrentDomain.BaseDirectory);
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var source = new Icon(stream)) Icon = (Icon)source.Clone();
         tray = new NotifyIcon { Icon = Icon, Text = "Asana WebApp 0.1.0", ContextMenuStrip = menu, Visible = true };
@@ -35,11 +40,14 @@ internal sealed class AppSession : ApplicationContext
             else if (!tab.Closed) { tab.Owner.Reveal(); tab.Owner.SelectTab(tab); }
         });
         menu.Items.Add("Asanaを表示", null, delegate { Reveal(); });
+        menu.Items.Add("設定…", null, delegate { var w = Reveal(); if (w != null) w.ShowHub("settings"); });
         menu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in Windows.ToArray()) window.Reveal(); });
         menu.Items.Add("新しいタブ", null, async delegate { var window = Reveal(); if (window != null) await window.OpenHome(); });
         Notifications.AddMenuItems(menu);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("終了", null, async delegate { await ExitApplication(); });
+        Notifications.Privacy = Data.Settings.privacy;
+        ModernMenu.Apply(menu);
         tray.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Reveal(); };
         activation.Interval = 150;
         activation.Tick += delegate { if (Program.ShowEvent.WaitOne(0)) Reveal(); };

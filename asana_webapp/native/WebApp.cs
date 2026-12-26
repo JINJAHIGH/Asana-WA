@@ -116,7 +116,7 @@ internal static class Program
     }
 }
 
-internal sealed class BrowserTab
+internal sealed partial class BrowserTab
 {
     internal int Id;
     internal WebView2 View;
@@ -129,13 +129,13 @@ internal sealed class BrowserTab
     internal bool Crashed;
 }
 
-internal sealed class BrowserForm : Form
+internal sealed partial class BrowserForm : Form
 {
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
     readonly List<BrowserTab> tabs = new List<BrowserTab>();
     readonly FlowLayoutPanel strip = new FlowLayoutPanel();
     readonly Panel content = new Panel();
-    readonly Button plus = new Button();
+    readonly TabCommand plus = new TabCommand(TabCommand.Symbol.New);
     readonly Panel header = new Panel();
     bool arranging;
     CoreWebView2Environment environment;
@@ -162,32 +162,8 @@ internal sealed class BrowserForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         content.Dock = DockStyle.Fill;
-        strip.Dock = DockStyle.Fill; strip.WrapContents = false; strip.AutoScroll = true;
-        strip.BackColor = TabButton.Band; strip.Padding = new Padding(4, 3, 4, 3);
-        strip.Paint += delegate(object sender, PaintEventArgs e) {
-            if (insertion < 0 || tabs.Count == 0) return;
-            int x = insertion < tabs.Count ? tabs[insertion].Header.Left : tabs[tabs.Count-1].Header.Right;
-            using (var pen = new Pen(Color.FromArgb(240, 75, 87), 2)) e.Graphics.DrawLine(pen, x, 5, x, strip.ClientSize.Height-5);
-        };
-        plus.Text = "+"; plus.AccessibleName = "新しいタブ"; plus.Size = new Size(32, 32); plus.Margin = new Padding(3, 1, 2, 1);
-        plus.FlatStyle = FlatStyle.Flat; plus.FlatAppearance.BorderSize = 0; plus.BackColor = TabButton.Band;
-        plus.Font = new Font("Segoe UI", 15F); strip.Controls.Add(plus);
-        plus.Enabled = false;
-        plus.Click += async delegate { await OpenHome(); };
-        header.Dock = DockStyle.Top; header.Height = 40;
-        strip.SizeChanged += delegate { ArrangeHeaders(); };
-        var menuButton = new Button { Text = "⋯", AccessibleName = "アプリメニュー", Width = 42, Dock = DockStyle.Right };
-        menuButton.Click += delegate { appMenu.Show(menuButton, new Point(menuButton.Width, menuButton.Height), ToolStripDropDownDirection.BelowLeft); };
-        header.Controls.Add(strip);
-        header.BackColor = TabButton.Band; menuButton.FlatStyle = FlatStyle.Flat; menuButton.FlatAppearance.BorderSize = 0;
-        header.Controls.Add(menuButton);
+        InstallTabBar();
         Controls.Add(content); Controls.Add(header);
-        appMenu.Items.Add("Asanaを表示", null, delegate { Reveal(); });
-        appMenu.Items.Add("新しいタブ", null, async delegate { Reveal(); await OpenHome(); });
-        session.Notifications.AddMenuItems(appMenu);
-        appMenu.Items.Add(new ToolStripSeparator());
-        appMenu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in session.Windows.ToArray()) window.Reveal(); });
-        appMenu.Items.Add("終了", null, async delegate { await session.ExitApplication(); });
         Shown += async delegate
         {
             try
@@ -225,6 +201,7 @@ internal sealed class BrowserForm : Form
             appMenu.Dispose();
             Program.Log("window-closed");
         };
+        InstallFeatures();
     }
 
     internal void Reveal()
@@ -351,10 +328,7 @@ internal sealed class BrowserForm : Form
             }));
         };
         tab.CloseButton.Click += async delegate { await tab.Owner.CloseTab(tab); };
-        var tabMenu = new ContextMenuStrip();
-        tabMenu.Items.Add("別ウィンドウに移動", null, delegate { tab.Owner.DetachTab(tab, Cursor.Position); });
-        tabMenu.Items.Add("左へ移動", null, delegate { tab.Owner.ReorderTab(tab, tab.Owner.tabs.IndexOf(tab)-1); });
-        tabMenu.Items.Add("右へ移動", null, delegate { tab.Owner.ReorderTab(tab, tab.Owner.tabs.IndexOf(tab)+1); });
+        var tabMenu = MakeTabMenu(tab);
         tab.Header.ContextMenuStrip = tabMenu;
         tab.Header.Disposed += delegate { tabMenu.Dispose(); };
         tab.Error = new Label { Dock = DockStyle.Top, Height = 32, BackColor = Color.MistyRose, Visible = false, Text = "ページを読み込めませんでした。接続を確認してF5で再試行してください。" };
@@ -415,8 +389,7 @@ internal sealed class BrowserForm : Form
             session.Notifications.ObserveTitle(tab, title);
             if (Program.TestMode && (title == "test-show" || title == "test-error"))
                 Program.Log(title);
-            tab.Header.Text = title; tab.Header.AccessibleName = title;
-            tab.Owner.titles.SetToolTip(tab.Header, title);
+            tab.Owner.RefreshTabName(tab);
         };
         core.NavigationCompleted += delegate(object sender, CoreWebView2NavigationCompletedEventArgs e)
         { if (!tab.Closed && e.IsSuccess) { tab.Crashed = false; session.Notifications.ObserveTitle(tab, core.DocumentTitle); }
@@ -438,6 +411,7 @@ internal sealed class BrowserForm : Form
         };
         core.WindowCloseRequested += delegate { if (!tab.Closed) tab.Owner.BeginInvoke(new Action(async delegate { await tab.Owner.CloseTab(tab); })); };
         core.ProcessFailed += delegate { if (!tab.Closed && !tab.Owner.closing) { session.Notifications.Forget(tab); tab.Crashed = true; tab.Error.Text = "ページの処理が停止しました。F5で再試行するか、タブを開き直してください。"; tab.Error.Visible = true; } };
+        AttachFeatures(tab);
         return tab;
     }
 
@@ -455,11 +429,13 @@ internal sealed class BrowserForm : Form
         }
         strip.ScrollControlIntoView(tab.Header);
         tab.View.BringToFront(); if (focus) tab.View.Focus(); Trace("tab-selected", tab);
+        tab.Owner.OnTabSelected(tab);
     }
 
     void DisposeTab(BrowserTab tab)
     {
         tab.Closed = true;
+        DetachFeatures(tab);
         session.Notifications.Forget(tab);
         tabs.Remove(tab); content.Controls.Remove(tab.View); strip.Controls.Remove(tab.Header);
         tab.View.Dispose(); tab.Header.Dispose(); ArrangeHeaders();
@@ -537,28 +513,9 @@ internal sealed class BrowserForm : Form
         } finally { windowClosePending = false; if (!closing) exitRequested = false; }
     }
 
-    void ArrangeHeaders()
-    {
-        if (arranging || closing) return;
-        arranging = true;
-        strip.SuspendLayout();
-        try {
-            float scale = DeviceDpi / 96F;
-            int available = Math.Max(1, strip.Width - (int)(48*scale));
-            int width = Math.Max((int)(88*scale), Math.Min((int)(210*scale), available / Math.Max(1,tabs.Count) - (int)(2*scale)));
-            for (int i = 0; i < tabs.Count; i++) {
-                tabs[i].Header.Width = width;
-                strip.Controls.SetChildIndex(tabs[i].Header, i);
-            }
-            strip.Controls.SetChildIndex(plus, tabs.Count);
-            header.Height = (int)(40*scale) + ((width+(int)(2*scale))*tabs.Count > available ? SystemInformation.HorizontalScrollBarHeight : 0);
-        } finally { strip.ResumeLayout(); arranging = false; }
-        strip.Invalidate();
-    }
-
     void ReorderTab(BrowserTab tab, int index)
     {
-        if (closing || session.Exiting || tab.ClosePending || tab.Closed) return;
+        if (closing || session.Exiting || groupClosing || tab.ClosePending || tab.Closed) return;
         int old = tabs.IndexOf(tab);
         if (old < 0) return;
         index = Math.Max(0, Math.Min(index, tabs.Count-1));
@@ -569,7 +526,7 @@ internal sealed class BrowserForm : Form
 
     void StartTabDrag(BrowserTab tab, MouseEventArgs e)
     {
-        if (session.Exiting || tab.ClosePending) return;
+        if (session.Exiting || groupClosing || tab.ClosePending) return;
         if (e.Button == MouseButtons.Middle) { BeginInvoke(new Action(async delegate { await CloseTab(tab); })); return; }
         if (e.Button != MouseButtons.Left) return;
         SelectTab(tab, false); dragging = tab; dragStart = tab.Header.PointToScreen(e.Location); dragMoved = false;
@@ -585,7 +542,7 @@ internal sealed class BrowserForm : Form
         session.ClearDropHints();
         var target = session.DropWindow(point);
         if (target != null) target.ShowDropHint(target.DropIndex(point));
-        tab.Header.Cursor = target == null ? Cursors.SizeAll : Cursors.SizeWE;
+        tab.Header.Cursor = target == null ? Cursors.SizeAll : target.verticalTabs ? Cursors.SizeNS : Cursors.SizeWE;
     }
 
     void EndTabDrag(BrowserTab tab, MouseEventArgs e)
@@ -595,7 +552,8 @@ internal sealed class BrowserForm : Form
         bool moved = dragMoved; Point point = tab.Header.PointToScreen(e.Location);
         var destination = session.DropWindow(point);
         int target = destination == null ? -1 : destination.DropIndex(point);
-        var safe = strip.RectangleToScreen(strip.ClientRectangle); safe.Inflate(0, 28);
+        var safe = header.RectangleToScreen(header.ClientRectangle);
+        safe.Inflate(verticalTabs ? TabPx(28) : 0, verticalTabs ? 0 : TabPx(28));
         CancelTabDrag();
         if (!moved) return;
         if (destination == this) ReorderTab(tab, target > tabs.IndexOf(tab) ? target-1 : target);
@@ -612,9 +570,11 @@ internal sealed class BrowserForm : Form
 
     internal int DropIndex(Point screenPoint)
     {
-        if (closing || windowClosePending || session.Exiting || environment == null || !Visible || !Enabled || WindowState == FormWindowState.Minimized) return -1;
+        if (closing || windowClosePending || groupClosing || session.Exiting || environment == null || !Visible || !Enabled || WindowState == FormWindowState.Minimized) return -1;
         Point point = strip.PointToClient(screenPoint);
-        if (!strip.ClientRectangle.Contains(point) || point.Y >= (int)(38 * DeviceDpi / 96F)) return -1;
+        if (!strip.ClientRectangle.Contains(point)) return -1;
+        if (verticalTabs) return tabs.TakeWhile(tab => point.Y > tab.Header.Top + tab.Header.Height/2).Count();
+        if (point.Y >= TabPx(38)) return -1;
         return tabs.TakeWhile(tab => point.X > tab.Header.Left + tab.Header.Width/2).Count();
     }
 
@@ -626,7 +586,7 @@ internal sealed class BrowserForm : Form
 
     void DetachTab(BrowserTab tab, Point point)
     {
-        if (closing || windowClosePending || session.Exiting || tab.Closed || tab.ClosePending || tab.View.CoreWebView2 == null) return;
+        if (closing || windowClosePending || groupClosing || session.Exiting || tab.Closed || tab.ClosePending || tab.View.CoreWebView2 == null) return;
         CancelTabDrag();
         // Keep the WebView control and its HWND alive. Moving the control does not navigate,
         // copy cookies, or create a new controller; its child browser remains attached to it.
@@ -643,8 +603,8 @@ internal sealed class BrowserForm : Form
 
     void MoveTabTo(BrowserTab tab, BrowserForm target, int destinationIndex)
     {
-        if (target == this || closing || windowClosePending || session.Exiting || tab.Closed || tab.ClosePending ||
-            tab.Owner != this || target.closing || target.windowClosePending || target.IsDisposed ||
+        if (target == this || closing || windowClosePending || groupClosing || session.Exiting || tab.Closed || tab.ClosePending ||
+            tab.Owner != this || target.closing || target.windowClosePending || target.groupClosing || target.IsDisposed ||
             target.environment != environment || tab.View.CoreWebView2 == null) return;
         CancelTabDrag();
         int index = tabs.IndexOf(tab); bool active = selected == tab;
@@ -663,6 +623,7 @@ internal sealed class BrowserForm : Form
 
     bool QueueShortcut(Keys keys)
     {
+        if (hubView != null) return false;
         Keys key = keys & Keys.KeyCode;
         bool ctrl = (keys & Keys.Control) != 0, shift = (keys & Keys.Shift) != 0;
         Action action = null;
@@ -687,7 +648,10 @@ internal sealed class BrowserForm : Form
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
-    { return QueueShortcut(keyData) || base.ProcessCmdKey(ref msg, keyData); }
+    {
+        if (hubView != null) return base.ProcessCmdKey(ref msg, keyData);
+        return QueueShortcut(keyData) || base.ProcessCmdKey(ref msg, keyData);
+    }
 
     protected override void OnShown(EventArgs e)
     { base.OnShown(e); ShowWindow(Handle, 5); }

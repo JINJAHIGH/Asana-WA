@@ -10,7 +10,7 @@ $notificationPng = Join-Path $output 'app.notification-color.png'
 & (Join-Path $PSScriptRoot 'build-icons.ps1') -NotificationPng $notificationPng
 $exe = Join-Path $output 'Asana-WebApp.exe'
 if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
-$refs = @('System.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll',
+$refs = @('System.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll','System.Web.Extensions.dll',
     'System.Runtime.dll','System.Runtime.InteropServices.WindowsRuntime.dll','System.Runtime.WindowsRuntime.dll',
     (Join-Path $env:windir 'System32/WinMetadata/Windows.Foundation.winmd'),
     (Join-Path $env:windir 'System32/WinMetadata/Windows.UI.winmd'),
@@ -25,6 +25,12 @@ foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wi
 }
 $options += ('/resource:"{0}",tabs.html' -f (Join-Path $root 'tests/tabs.html'))
 $options += ('/resource:"{0}",inbox.js' -f (Join-Path $root 'asana_webapp/native/inbox.js'))
+foreach ($name in @('hub.html', 'features.js')) {
+    $options += ('/resource:"{0}",{1}' -f (Join-Path $root "asana_webapp/native/$name"), $name)
+}
+foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $root 'templates') -File -Filter '*.md')) {
+    $options += ('/resource:"{0}",templates.{1}' -f $file.FullName, $file.Name)
+}
 $parameters = New-Object System.CodeDom.Compiler.CompilerParameters
 $parameters.CompilerOptions = ($options -join ' ') + ' /target:winexe'
 $parameters.GenerateExecutable = $true
@@ -35,7 +41,13 @@ $sources = @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root
 $sources += (Join-Path $root 'asana_webapp/native/WindowsToasts.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxReader.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxDelta.cs')
+foreach ($name in @('TabLayout.cs','ModernMenu.cs','LocalData.cs','Features.cs','Hub.cs')) {
+    $sources += (Join-Path $root "asana_webapp/native/$name")
+}
 if ($TransferTests) {
+    foreach ($name in @('TabLayoutTests.cs','LocalDataTests.cs','FeatureTests.cs')) {
+        $sources += (Join-Path $root "tests/$name")
+    }
     $sources += (Join-Path $root 'tests/TransferTests.cs')
     $sources += (Join-Path $root 'tests/InboxDeltaTests.cs')
     $parameters.CompilerOptions += ' /main:TransferTests /define:TRANSFER_TESTS'
