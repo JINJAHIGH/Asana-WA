@@ -49,7 +49,9 @@ Asanaの画面構成やURL形式の変更、受信トレイの並び順、グル
 
 ### Windowsへの登録と保持期間
 
-通知機能の初回使用時に `HKCU\Software\Classes\AppUserModelId\AsanaWA.Desktop` に表示名、アイコンのパス、クリック処理用のCOMクラスIDを登録する。アプリ名の横に表示する画像には、配布EXEのアイコンと同じ128pxの透過PNGを使う。`Icon.ToBitmap()` での再変換を避け、埋め込んだPNGをそのまま `%LOCALAPPDATA%\Asana-WA\Notifications\app.notification.png` に保存する。以前の画像のキャッシュを避けるため、アプリIDを維持して参照先を変更した。
+通知機能の初回使用時に `HKCU\Software\Classes\AppUserModelId\AsanaWA.Desktop` に表示名、アイコンのパス、クリック処理用のCOMクラスIDを登録する。`Icon.ToBitmap()` での再変換を避け、埋め込んだ通知用PNGをそのまま `%LOCALAPPDATA%\Asana-WA\Notifications\app.notification-color.png` に保存する。以前の画像のキャッシュを避けるため、アプリIDを維持して参照先を変更した。
+
+通知センターで単色の赤いマークが青緑に反転する現象への対策として、通知用PNGの外周8pxの完全に透明な箇所に、ごく薄い白と黒を配置する。配布EXEの128pxアイコンにあるマークの色・形・透過度を保ち、縮小後にも明暗の両方が残るようにする。[同様の現象の報告](https://github.com/CommunityToolkit/WindowsCommunityToolkit/discussions/4723)と[低い不透明度の縁を使う回避例](https://stackoverflow.com/questions/74197971/windows-toast-notification-application-icon-colors-inverted)を参考にした。Windowsやテーマによって実際の描画は変わり得る。
 
 通常版では終了後もこの登録とアイコンを残す。試験版は別のIDと保存先を使い、終了時に削除する。COMの受付は起動中に限り、一時展開した実行ファイルを自動起動用に登録しない。Asanaの通知設定やWindowsの通知許可・応答不可モードは変更しない。
 

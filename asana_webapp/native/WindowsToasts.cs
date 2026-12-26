@@ -109,9 +109,9 @@ internal sealed class WindowsToasts : IDisposable
             string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Asana-WA", Program.TestMode ? "TestNotifications" : "Notifications");
             Directory.CreateDirectory(directory);
-            // Icon.ToBitmap can corrupt PNG-compressed ICO frames. Use the EXE's
-            // original PNG and a new path so Windows won't reuse a cached app.png.
-            const string iconName = "app.notification.png";
+            // Use the build-time PNG directly. Changing IconUri also avoids
+            // reusing the previous single-colour image from the shell cache.
+            const string iconName = "app.notification-color.png";
             Program.Extract(iconName, directory);
             iconPath = Path.Combine(directory, iconName);
             stage = "app-id";

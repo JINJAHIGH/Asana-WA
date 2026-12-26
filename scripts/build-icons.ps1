@@ -18,6 +18,23 @@ try {
             $graphics.DrawImage($source, [Drawing.Rectangle]::new(0,0,$size,$size))
             $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
             $frames.Add($stream.ToArray())
+            if ($NotificationPng -and $size -eq 128) {
+                # Windows may invert single-colour notification icons. Keep light and
+                # dark pixels in the empty margin even when reduced to 16px. The ICO
+                # above is already encoded, so only the notification PNG is affected.
+                $margin = 8
+                $light = [Drawing.Color]::FromArgb(2,255,255,255)
+                $dark = [Drawing.Color]::FromArgb(2,0,0,0)
+                for ($y = 0; $y -lt $size; $y++) {
+                    $tone = if ($y -lt $size / 2) { $light } else { $dark }
+                    for ($x = 0; $x -lt $size; $x++) {
+                        if ($x -ge $margin -and $x -lt ($size - $margin) -and
+                            $y -ge $margin -and $y -lt ($size - $margin)) { continue }
+                        if ($bitmap.GetPixel($x,$y).A -eq 0) { $bitmap.SetPixel($x,$y,$tone) }
+                    }
+                }
+                $bitmap.Save($NotificationPng, [Drawing.Imaging.ImageFormat]::Png)
+            }
         } finally { $graphics.Dispose(); $bitmap.Dispose(); $stream.Dispose() }
     }
 } finally { $source.Dispose() }
@@ -36,8 +53,4 @@ try {
     }
     foreach ($frame in $frames) { $writer.Write($frame) }
 } finally { $writer.Dispose(); $file.Dispose() }
-if ($NotificationPng) {
-    # Reuse the exact PNG stored in the EXE's ICO, including its alpha channel.
-    [IO.File]::WriteAllBytes($NotificationPng, $frames[$sizes.IndexOf(128)])
-}
 Write-Host '7サイズのアイコンを生成しました。'

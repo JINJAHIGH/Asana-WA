@@ -37,7 +37,7 @@ internal static class TransferTests
                 try {
                     await Verify(session);
                     string result = "PASS: transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation, inbox delta";
-                    if (VerifyNotifications) result += ", synthetic WebView2 notifications (origin, unread deduplication, registered icon matches 128x128 EXE frame, show, replacement, JS close, simulated click after transfer, inbox parsing and per-story delivery)";
+                    if (VerifyNotifications) result += ", synthetic WebView2 notifications (origin, unread deduplication, EXE mark and notification icon contrast at 16-32px, show, replacement, JS close, simulated click after transfer, inbox parsing and per-story delivery)";
                     File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), result);
                 }
                 catch (Exception error) { Environment.ExitCode = 1; File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), error.ToString()); }
@@ -103,9 +103,9 @@ internal static class TransferTests
                 "Test IconUri does not resolve to a local file");
         }
         byte[] registered = File.ReadAllBytes(icon.LocalPath);
-        Check(registered.SequenceEqual(EmbeddedBytes("app.notification.png")), "Registered icon differs from the embedded notification PNG");
+        Check(registered.SequenceEqual(EmbeddedBytes("app.notification-color.png")), "Registered icon differs from the embedded notification PNG");
 
-        // Compare the original PNG bytes directly, without an Icon.ToBitmap conversion.
+        // Decode the original ICO frame directly, without an Icon.ToBitmap conversion.
         byte[] ico = EmbeddedBytes("app.ico");
         int count = BitConverter.ToUInt16(ico, 4);
         int entry = Enumerable.Range(0, count).Select(i => 6 + 16 * i)
@@ -113,15 +113,31 @@ internal static class TransferTests
         Check(entry != 0, "Missing 128x128 frame in the embedded EXE icon");
         int size = BitConverter.ToInt32(ico, entry + 8);
         int offset = BitConverter.ToInt32(ico, entry + 12);
-        Check(size == registered.Length && offset >= 6 + 16 * count && offset <= ico.Length - size &&
-            registered.SequenceEqual(ico.Skip(offset).Take(size)), "Notification PNG differs from the 128x128 EXE frame");
+        Check(size > 0 && offset >= 6 + 16 * count && offset <= ico.Length - size, "Invalid 128x128 EXE frame");
 
+        using (var source = new MemoryStream(ico, offset, size))
+        using (var original = new Bitmap(source))
         using (var stream = new MemoryStream(registered))
         using (var bitmap = new Bitmap(stream)) {
             Check(bitmap.RawFormat.Guid == System.Drawing.Imaging.ImageFormat.Png.Guid &&
                 bitmap.Width == 128 && bitmap.Height == 128, "Notification icon must decode as a 128x128 PNG");
-            Check(bitmap.GetPixel(0, 0).A == 0 && bitmap.GetPixel(64, 64).A == 0,
-                "Notification mark lost its transparent background or center");
+            for (int y = 0; y < 128; y++)
+                for (int x = 0; x < 128; x++) {
+                    Color before = original.GetPixel(x, y);
+                    Color after = bitmap.GetPixel(x, y);
+                    if (before.ToArgb() == after.ToArgb()) continue;
+                    Check(before.A == 0 && after.A <= 2 && (x < 8 || y < 8 || x >= 120 || y >= 120),
+                        "Notification icon changed the EXE mark or exceeded the allowed margin opacity");
+                }
+            Check(bitmap.GetPixel(64, 64).A == 0, "Notification mark lost its transparent center");
+            foreach (int width in new[] { 16, 20, 24, 32 }) {
+                using (var scaled = new Bitmap(bitmap, width, width)) {
+                    Color light = scaled.GetPixel(0, 0);
+                    Color dark = scaled.GetPixel(0, width - 1);
+                    Check(light.A > 0 && light.R > 240 && dark.A > 0 && dark.R < 15,
+                        "Notification margin lost its light/dark contrast at " + width + "px");
+                }
+            }
             // Sample the interior of each of the six red petals in the supplied mark.
             foreach (var point in new[] { new Point(62, 30), new Point(32, 47), new Point(92, 47),
                 new Point(32, 80), new Point(92, 80), new Point(62, 96) }) {
