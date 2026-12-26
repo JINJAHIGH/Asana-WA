@@ -6,6 +6,6 @@
   "unit_tests": "passed",
   "interactive_tests": "see docs/verification.md; not run by build",
   "icon": "user-supplied mark; see assets/README.md",
-  "exe_bytes": 8773283,
-  "exe_sha256": "a6c3bcebb867a3f76c9c6879c6aa7b4b0d938c3a249080354a6ab7ab134ca65c"
+  "exe_bytes": 8784413,
+  "exe_sha256": "85be655fdc1eccc503df84865c1e60dd160e65407e6fa457ea2e2d72ff38874d"
 }

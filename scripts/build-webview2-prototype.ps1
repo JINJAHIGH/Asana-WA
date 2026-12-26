@@ -10,6 +10,10 @@ New-Item -ItemType Directory -Path $output -Force | Out-Null
 $exe = Join-Path $output 'Asana-WebApp.exe'
 if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
 $refs = @('System.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll',
+    'System.Runtime.dll','System.Runtime.InteropServices.WindowsRuntime.dll','System.Runtime.WindowsRuntime.dll',
+    (Join-Path $env:windir 'System32/WinMetadata/Windows.Foundation.winmd'),
+    (Join-Path $env:windir 'System32/WinMetadata/Windows.UI.winmd'),
+    (Join-Path $env:windir 'System32/WinMetadata/Windows.Data.winmd'),
     (Join-Path $sdk 'Microsoft.Web.WebView2.Core.dll'), (Join-Path $sdk 'Microsoft.Web.WebView2.WinForms.dll'))
 $options = @('/platform:x64', '/optimize+')
 $options += ('/win32icon:"{0}"' -f (Join-Path $root 'assets/asana.ico'))
@@ -25,6 +29,7 @@ $parameters.GenerateInMemory = $false
 $parameters.OutputAssembly = $exe
 $parameters.ReferencedAssemblies.AddRange([string[]]$refs)
 $sources = @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root 'asana_webapp/native/NotificationBridge.cs'), (Join-Path $root 'asana_webapp/native/AppSession.cs'), (Join-Path $root 'asana_webapp/native/TabHeader.cs'))
+$sources += (Join-Path $root 'asana_webapp/native/WindowsToasts.cs')
 if ($TransferTests) {
     $sources += (Join-Path $root 'tests/TransferTests.cs')
     $parameters.CompilerOptions += ' /main:TransferTests /define:TRANSFER_TESTS'

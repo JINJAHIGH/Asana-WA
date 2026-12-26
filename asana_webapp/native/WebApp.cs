@@ -184,10 +184,7 @@ internal sealed class BrowserForm : Form
         Controls.Add(content); Controls.Add(header);
         appMenu.Items.Add("Asanaを表示", null, delegate { Reveal(); });
         appMenu.Items.Add("新しいタブ", null, async delegate { Reveal(); await OpenHome(); });
-        appMenu.Items.Add("Windows通知を試験", null, delegate { session.Notifications.TestWindowsNotification(); });
-        appMenu.Items.Add("通知について", null, delegate {
-            MessageBox.Show(this, "Asana側でデスクトップ通知を有効にし、通知許可の確認で「はい」を選択してください。\nこの起動中のWeb通知受信数は " + session.Notifications.Received + " 件、Windowsへの送信数は " + session.Notifications.Submitted + " 件です。\n画面を閉じてもAsanaは接続を維持します。「終了」後やPCのスリープ中は通知を受信できません。", "Asana WebApp");
-        });
+        session.Notifications.AddMenuItems(appMenu);
         appMenu.Items.Add(new ToolStripSeparator());
         appMenu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in session.Windows.ToArray()) window.Reveal(); });
         appMenu.Items.Add("終了", null, async delegate { await session.ExitApplication(); });
@@ -271,6 +268,47 @@ internal sealed class BrowserForm : Form
         catch (Exception e) { StartupFailure(e); }
     }
 
+    // Use only the inbox link offered by the current workspace. Never synthesize an
+    // account ID or navigate away from a tab with a pending edit.
+    internal static string InboxLink(string json, string page)
+    {
+        if (!NotificationBridge.Trusted(page) || String.IsNullOrEmpty(json) || json.Length > 180 ||
+            json.Length < 3 || json[0] != '"' || json[json.Length - 1] != '"') return null;
+        string url = json.Substring(1, json.Length - 2);
+        if (!NotificationBridge.Trusted(url)) return null;
+        var source = new Uri(page);
+        var target = new Uri(url);
+        if (target.AbsoluteUri != url || target.Query.Length > 0 || target.Fragment.Length > 0 ||
+            !System.Text.RegularExpressions.Regex.IsMatch(target.AbsolutePath, @"\A/1/[0-9]+/inbox/[0-9]+/?\z") ||
+            !source.AbsolutePath.StartsWith("/1/" + target.Segments[2], StringComparison.Ordinal)) return null;
+        return url;
+    }
+
+    internal async void OpenInbox(BrowserTab source)
+    {
+        if (Program.TestMode || source.Owner != this || source.Closed || closing || session.Exiting) return;
+        BrowserTab child = null;
+        try {
+            var core = source.View.CoreWebView2;
+            string page = core.Source;
+            if (!NotificationBridge.Trusted(page)) return;
+            string json = await core.ExecuteScriptAsync(
+                "location.origin==='https://app.asana.com' ? document.querySelector('a[href*=\"/inbox/\"]')?.href : null");
+            string url = InboxLink(json, page);
+            if (url == null || closing || source.Closed || session.Exiting || source.Owner != this || core.Source != page) return;
+            foreach (var window in session.Windows) {
+                var existing = window.tabs.FirstOrDefault(t => !t.Closed && !t.Crashed && !t.ClosePending &&
+                    t.View.CoreWebView2 != null && t.View.CoreWebView2.Source == url);
+                if (existing != null) { window.Reveal(); window.SelectTab(existing); return; }
+            }
+            child = await CreateTab(true);
+            if (child != null && !child.Closed && !closing && !session.Exiting) child.View.CoreWebView2.Navigate(url);
+        } catch (Exception) {
+            // The originating tab is already visible if the page changed or closed.
+            if (child != null && !child.Closed) child.Error.Visible = true;
+        }
+    }
+
     async Task CheckNotificationPermission(CoreWebView2Profile profile)
     {
         const string origin = "https://app.asana.com";
@@ -339,38 +377,48 @@ internal sealed class BrowserForm : Form
         core.PermissionRequested += delegate(object sender, CoreWebView2PermissionRequestedEventArgs e)
         {
             if (e.PermissionKind != CoreWebView2PermissionKind.Notifications) return;
-            Uri origin;
-            bool trusted = Uri.TryCreate(e.Uri, UriKind.Absolute, out origin) && origin.Scheme == "https" && origin.Host == "app.asana.com";
-            if (Program.TestMode && origin != null && origin.Scheme == "https" && origin.Host == "tests.asana-wa.invalid")
+            if (!NotificationBridge.Trusted(e.Uri) || !NotificationBridge.Trusted(core.Source))
+            { e.State = CoreWebView2PermissionState.Deny; e.SavesInProfile = false; return; }
+            if (Program.TestMode)
             { e.State = CoreWebView2PermissionState.Allow; e.SavesInProfile = true; return; }
-            if (!trusted) { e.State = CoreWebView2PermissionState.Deny; e.SavesInProfile = false; return; }
             var deferral = e.GetDeferral();
             tab.Owner.BeginInvoke(new Action(delegate {
                 try {
+                    e.SavesInProfile = false;
+                    if (tab.Closed || tab.ClosePending || tab.Owner.closing || session.Exiting ||
+                        !NotificationBridge.Trusted(core.Source)) { e.State = CoreWebView2PermissionState.Deny; return; }
                     tab.Owner.Reveal();
                     e.State = MessageBox.Show(tab.Owner, "Asana（app.asana.com）からのデスクトップ通知を許可しますか？", "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes
                         ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
                     e.SavesInProfile = e.State == CoreWebView2PermissionState.Allow;
-                } finally { deferral.Complete(); }
+                } catch (COMException) { }
+                  catch (InvalidOperationException) { }
+                finally {
+                    try { deferral.Complete(); } catch (COMException) { } catch (InvalidOperationException) { }
+                }
             }));
         };
         core.NotificationReceived += delegate(object sender, CoreWebView2NotificationReceivedEventArgs e) {
-            Program.Log("notification-received");
-            e.Handled = true; // Avoid a duplicate WebView2 notification.
-            session.Notifications.Enqueue(e.Notification, tab, e.GetDeferral());
+            session.Notifications.Receive(e, tab);
+        };
+        core.SourceChanged += delegate(object sender, CoreWebView2SourceChangedEventArgs e) {
+            if (e.IsNewDocument) session.Notifications.Forget(tab);
+            else if (!tab.Closed) session.Notifications.ObserveTitle(tab, core.DocumentTitle);
         };
         Program.Log("browser-pid " + core.BrowserProcessId);
         core.DocumentTitleChanged += delegate
         {
             if (tab.Closed) return;
             string title = core.DocumentTitle;
+            session.Notifications.ObserveTitle(tab, title);
             if (Program.TestMode && (title == "test-show" || title == "test-error"))
                 Program.Log(title);
             tab.Header.Text = title; tab.Header.AccessibleName = title;
             tab.Owner.titles.SetToolTip(tab.Header, title);
         };
         core.NavigationCompleted += delegate(object sender, CoreWebView2NavigationCompletedEventArgs e)
-        { if (!tab.Closed) tab.Error.Visible = !e.IsSuccess && !tab.ClosePending && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled;
+        { if (!tab.Closed && e.IsSuccess) { tab.Crashed = false; session.Notifications.ObserveTitle(tab, core.DocumentTitle); }
+          if (!tab.Closed) tab.Error.Visible = !e.IsSuccess && !tab.ClosePending && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled;
           tab.Owner.Trace(e.IsSuccess ? "navigation-ok" : "navigation-failed", tab); };
         core.NewWindowRequested += async delegate(object sender, CoreWebView2NewWindowRequestedEventArgs e)
         {
@@ -387,7 +435,7 @@ internal sealed class BrowserForm : Form
             finally { try { deferral.Complete(); } catch (InvalidOperationException) { } }
         };
         core.WindowCloseRequested += delegate { if (!tab.Closed) tab.Owner.BeginInvoke(new Action(async delegate { await tab.Owner.CloseTab(tab); })); };
-        core.ProcessFailed += delegate { if (!tab.Closed && !tab.Owner.closing) { tab.Crashed = true; tab.Error.Text = "ページの処理が停止しました。F5で再試行するか、タブを開き直してください。"; tab.Error.Visible = true; } };
+        core.ProcessFailed += delegate { if (!tab.Closed && !tab.Owner.closing) { session.Notifications.Forget(tab); tab.Crashed = true; tab.Error.Text = "ページの処理が停止しました。F5で再試行するか、タブを開き直してください。"; tab.Error.Visible = true; } };
         return tab;
     }
 
@@ -410,6 +458,7 @@ internal sealed class BrowserForm : Form
     void DisposeTab(BrowserTab tab)
     {
         tab.Closed = true;
+        session.Notifications.Forget(tab);
         tabs.Remove(tab); content.Controls.Remove(tab.View); strip.Controls.Remove(tab.Header);
         tab.View.Dispose(); tab.Header.Dispose(); ArrangeHeaders();
     }

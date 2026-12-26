@@ -14,7 +14,33 @@ PyInstaller onefile/windowedのPython起動部が、同梱のC# WinFormsホス�
 
 閉じる際にはabout:blankへの通常ナビゲーションでbeforeunloadを通し、キャンセル時はページを保持する。応答しない場合は強制破棄せず終了を中止する。ウィンドウを隠す操作ではナビゲーションしない。ブラウザプロセス故障時はページ復旧を案内する。
 
-名前付きMutex/Eventで同じアプリの二重常駐を防ぎ、再実行は既存画面を表示する。通知用のWebViewをサスペンドせず保持する。NotificationReceivedをHandledにし、直接試験と同じNotifyIcon.ShowBalloonTipを使う。未表示キューは最大32件。終了イベントが届かない場合も12秒で次に進む。通知許可はapp.asana.comに限り利用者に確認する。試験モードのみ架空のローカルHTTPSホストで合成通知を許可する。実Asanaの通知設定・Windows設定は書き換えない。
+名前付きMutex/Eventで同じアプリの二重常駐を防ぎ、再実行は既存画面を表示する。非表示のタブもWebViewをサスペンドせず保持する。
+
+## 通知の受信と表示
+
+`AppSession` は全ウィンドウで1つの `NotificationBridge` を共有する。右上「⋯」と通知領域の両方に同じ通知メニューを設ける。`NotifyIcon` は常駐とメニューを担当し、Windowsへの表示要求は `WindowsToasts.cs` からWinRTの [ToastNotification](https://learn.microsoft.com/ja-jp/uwp/api/windows.ui.notifications.toastnotification) を使って送る。
+
+### Web通知
+
+[WebView2の通知API](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/overview-features-apis#web-notification-handling) の対象は非永続通知で、[Web Pushは未実装](https://learn.microsoft.com/ja-jp/microsoft-edge/webview2/concepts/browser-features#web-platform-features)。変更前の実機試験では、メンション2件がAsanaの受信トレイと公式版のWindows通知に届いた。Asana-WAのタブ名には新着マークが付き、`NotificationReceived` は0件だった。Windowsの表示処理だけでは個別通知を再現できない。
+
+1. 通知権限の要求元と最上位ページの両方を確認する。通常版は `https://app.asana.com`、試験版はローカルに割り当てた `https://tests.asana-wa.invalid` に限定する。既定以外のポートとユーザー情報付きURLは拒否する。通常版は利用者が許可したときにアプリ専用プロファイルへ許可を保存する。
+2. `NotificationReceived` で `Handled` を設定し、送信元と現在のページが許可対象の場合だけ処理する。通知オブジェクトとタブを保持し、表示完了を待つための保留は行わない。同じ空でない `Tag` の通知は置き換える。`ShouldRenotify` が偽の置き換えでは音とバナーを抑える。`IsSilent` で消音し、`RequiresInteraction` では閉じるボタン付きのリマインダーを指定する。
+3. Windowsへの送信成功時に `ReportShown` を呼ぶ。これはバナーを目視できたことを保証しない。クリック時は `BrowserTab.Owner` から移動後のウィンドウとタブを表示し、`ReportClicked` を呼んでページの処理に渡す。表示報告済みの通知を閉じたときは `ReportClosed` を呼ぶ。ページ側の `CloseRequested` には終了を重ねて報告しない。
+
+### 新着マークによる補助通知
+
+「受信トレイの新着マークを通知」は初期状態で無効。利用者が有効にすると `%LOCALAPPDATA%\Asana-WA\notify-unread.enabled` に `1` を保存し、無効にすると削除する。試験版はこの設定を読み書きしない。Asanaのブラウザー通知の種類別設定とは独立しており、本文や対象タスクのURLは取得しない。
+
+`DocumentTitleChanged` でタイトル先頭の「● 」を調べる。文書やワークスペースが切り替わった後、最初の有効なタイトルから5秒間は初期状態を記録する。同じワークスペースのタブのうち最初のマークが付いたとき、2.5秒後にもマークがあれば定型通知を送る。タブを閉じても同じワークスペースの別タブにマークがあればそちらに引き継ぐ。Web通知を受けたら同じワークスペースで待機中または表示中の補助通知を取り消し、6秒間は新たな補助通知を抑える。そのワークスペースの全タブからマークが消えるまで次の新着は検出しない。ワークスペースを特定できないパスはまとめて扱う。Asana側がタイトルの表現を変えた場合は検出できない。
+
+新着マーク通知のクリック時に限り、同じページで表示されている受信トレイのリンク先を読み取る。送信元と同じワークスペース、HTTPS、既定ポート、数字のIDだけを持つ受信トレイURLを検証し、既存の該当タブを表示するか新規タブで開く。読み取り時にページが変わった場合やリンク形式が合わない場合は元のタブを表示する。Webページの書き換え、アカウント情報の保存、未読を消すための自動巡回は行わない。
+
+### Windowsへの登録と保持期間
+
+通知機能の初回使用時に `HKCU\Software\Classes\AppUserModelId\AsanaWA.Desktop` に表示名、アイコンのパス、クリック処理用のCOMクラスIDを登録する。アイコンは `%LOCALAPPDATA%\Asana-WA\Notifications\app.png` に保存する。通常版では終了後もこの登録とアイコンを残す。試験版は別のIDと保存先を使い、終了時に削除する。COMの受付は起動中に限り、一時展開した実行ファイルを自動起動用に登録しない。Asanaの通知設定やWindowsの通知許可・応答不可モードは変更しない。
+
+通知の起動引数はランダムな16桁の識別子だけとし、処理済みのクリックや未知の識別子は無視する。アプリが同時に管理する通知は最大64件、有効期限は72時間。バナーの時間切れ後も通知センターからクリックできるように保持する。タブの終了、別文書への遷移、ページの異常終了時にはそのタブの通知を削除し、アプリ終了時には残りの通知を削除する。通知本文はWindowsに渡すため通知センターに残ることがある。アプリ独自の通知履歴や本文ログは作成しない。
 
 ## 依存関係・帰属
 
@@ -23,6 +49,7 @@ PyInstaller onefile/windowedのPython起動部が、同梱のC# WinFormsホス�
 | Python標準ライブラリ | 起動待機、固定SDKの取得・検証、ビルド。Potion/pdftosvgの構成を参考に新規実装 |
 | PyInstaller 6.22.3 | Potionのビルド構成を参考にonefile/windowed配布。ビルド依存はrequirements-build.txtで固定 |
 | C# Add-Type / WinForms / System.Drawing / Win32 | タブUI・通知領域・描画・DPI。PotionのMITライセンスを保持 |
+| Windows Runtime（WinRT） / COM | Windows標準の通知とクリック処理。ビルド時にWindows付属のWinMetadataを参照 |
 | WebView2 SDK 1.0.4402.50 | 利用者が追加を明示許可。Microsoft公式NuGetから取得しSHA-256を固定。Runtimeは既存Evergreenのみ |
 | PowerShell 5.1 / CMD | 起動演出・ビルド。実行ポリシーは変更しない |
 | Potion/VBA2SRC共通描画 | 既存Launcher.csとanimation-NOTICE.txt。VBA2SRCは演出だけ参照 |

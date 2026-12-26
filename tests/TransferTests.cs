@@ -14,6 +14,7 @@ using Microsoft.Web.WebView2.Core;
 internal static class TransferTests
 {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    static readonly bool VerifyNotifications = Environment.GetEnvironmentVariable("ASANA_WA_VERIFY_NOTIFICATIONS") == "1";
     static List<BrowserTab> Tabs(BrowserForm form) { return (List<BrowserTab>)typeof(BrowserForm).GetField("tabs", Private).GetValue(form); }
     static void Call(BrowserForm form, string method, params object[] args) { typeof(BrowserForm).GetMethod(method, Private).Invoke(form, args); }
     static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
@@ -33,7 +34,12 @@ internal static class TransferTests
         using (var timer = new System.Windows.Forms.Timer { Interval = 100 }) {
             timer.Tick += async delegate {
                 timer.Stop();
-                try { await Verify(session); File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), "PASS: transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation"); }
+                try {
+                    await Verify(session);
+                    string result = "PASS: transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation";
+                    if (VerifyNotifications) result += ", synthetic WebView2 notifications (origin, unread deduplication, show, replacement, JS close, simulated click after transfer)";
+                    File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), result);
+                }
                 catch (Exception error) { Environment.ExitCode = 1; File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), error.ToString()); }
                 await session.ExitApplication();
                 foreach (var window in session.Windows.ToArray()) {
@@ -65,6 +71,122 @@ internal static class TransferTests
         Call(source, "MoveTabTo", tab, target, insertBefore);
         var session = (AppSession)typeof(BrowserForm).GetField("session", Private).GetValue(target);
         Check(session.Windows.All(window => (int)typeof(BrowserForm).GetField("insertion", Private).GetValue(window) == -1), "Drop hint remained");
+    }
+
+    static async Task WaitForPage(CoreWebView2 core, string condition, string message)
+    {
+        for (int i = 0; i < 100; i++) {
+            if (await core.ExecuteScriptAsync(condition) == "true") return;
+            await Task.Delay(50);
+        }
+        throw new TimeoutException(message);
+    }
+
+    static async Task VerifyUnread(NotificationBridge bridge, BrowserTab tab, BrowserTab other)
+    {
+        var core = tab.View.CoreWebView2;
+        var peer = other.View.CoreWebView2;
+        Check(!bridge.UnreadEnabled, "Unread fallback should start disabled in test mode");
+        bridge.UnreadEnabled = true;
+        await core.ExecuteScriptAsync("document.title = 'Synthetic inbox'");
+        await peer.ExecuteScriptAsync("document.title = 'Synthetic task'");
+        await Task.Delay(5700); // Allow the initial title baseline to settle before the first transition.
+        Check(bridge.UnreadSubmitted == 0, "Neutral titles triggered a notification");
+        tab.Owner.Hide();
+        await core.ExecuteScriptAsync("document.title = '\u25cf Synthetic inbox'");
+        await peer.ExecuteScriptAsync("document.title = '\u25cf Synthetic task'");
+        for (int i = 0; i < 100 && bridge.UnreadSubmitted == 0; i++) await Task.Delay(50);
+        Check(bridge.UnreadSubmitted == 1, "Expected one unread notification across both tabs");
+        await peer.ExecuteScriptAsync("document.title = '\u25cf Another task'");
+        await Task.Delay(3100); // Longer than the debounce interval, still the same unread state.
+        Check(bridge.UnreadSubmitted == 1 && bridge.Received == 0, "Duplicate unread or misclassified web event");
+        await core.ExecuteScriptAsync("document.title = 'Synthetic inbox'");
+        await Task.Delay(150);
+        Check(bridge.ActiveCount == 1, "Notification was lost while a peer was marked");
+        if (bridge.ActiveCount != 0) bridge.Clicked(bridge.LastId);
+        Check(other.View.Visible && !tab.View.Visible, "Unread click did not follow the remaining marked tab");
+        bridge.UnreadEnabled = false;
+        await core.ExecuteScriptAsync("document.title = 'Synthetic inbox'");
+        await peer.ExecuteScriptAsync("document.title = 'Synthetic task'");
+        tab.Owner.Reveal();
+        tab.Owner.SelectTab(tab);
+        Check(bridge.ActiveCount == 0, "Unread notification was not cleared");
+        Program.Log("verify-unread-deduplicated");
+    }
+
+    static async Task VerifyWebNotifications(NotificationBridge bridge, BrowserTab tab, BrowserTab other)
+    {
+        const string page = "https://tests.asana-wa.invalid/1/123/home";
+        const string inbox = "https://tests.asana-wa.invalid/1/123/inbox/456";
+        Check(NotificationBridge.Workspace(page) == "123" && NotificationBridge.Workspace(inbox) == "123" &&
+            NotificationBridge.Workspace(page.Replace("/123/", "/124/")) == "124", "Workspace scope lost");
+        Check(BrowserForm.InboxLink("\"" + inbox + "\"", page) == inbox, "Valid inbox link rejected");
+        foreach (string url in new[] { inbox + "?next=evil", inbox + "#fragment", inbox.Replace("/123/", "/124/"),
+            inbox.Replace("invalid/", "invalid.example/"), inbox.Replace("inbox", "task"), "javascript:void(0)" })
+            Check(BrowserForm.InboxLink("\"" + url + "\"", page) == null, "Unexpected inbox destination accepted");
+        Check(NotificationBridge.Trusted("https://tests.asana-wa.invalid/tabs.html"), "Test origin rejected");
+        foreach (string url in new[] { "http://tests.asana-wa.invalid/", "https://tests.asana-wa.invalid:8443/",
+            "https://tests.asana-wa.invalid.example/", "https://tests.asana-wa.invalid@example.invalid/", "about:blank" })
+            Check(!NotificationBridge.Trusted(url), "Untrusted origin accepted: " + url);
+
+        var first = tab.Owner;
+        var core = tab.View.CoreWebView2;
+        first.SelectTab(tab);
+        // Use the real browser API only on the synthetic HTTPS virtual host.
+        await core.ExecuteScriptAsync(@"
+            window.events = [];
+            window.notices = [];
+            window.sendNotice = function (id) {
+                const n = new Notification('Asana-WA test ' + id, {
+                    body: 'Synthetic notification', tag: 'integration-test', silent: true
+                });
+                notices[id] = n;
+                for (const name of ['show', 'click', 'close', 'error'])
+                    n.addEventListener(name, () => events.push(name + id));
+            };
+            Notification.requestPermission().then(value => window.permissionResult = value);");
+        await WaitForPage(core, "window.permissionResult === 'granted'", "Synthetic notification permission not granted");
+        await VerifyUnread(bridge, tab, other);
+        int submitted = bridge.Submitted;
+        await core.ExecuteScriptAsync("sendNotice(1)");
+        await WaitForPage(core, "events.includes('show1')", "First notification did not report show");
+        string oldId = bridge.LastId;
+        Check(bridge.ActiveCount == 1 && !String.IsNullOrEmpty(oldId), "Missing active notification");
+        await core.ExecuteScriptAsync("sendNotice(2)");
+        await WaitForPage(core, "events.includes('show2') && events.includes('close1')", "Replacement did not show and retire the old notification");
+        Check(bridge.ActiveCount == 1 && bridge.LastId != oldId, "Same tag did not replace the notification");
+        bridge.Clicked(oldId);
+        Check(bridge.ActiveCount == 1, "Stale click removed the replacement");
+        await core.ExecuteScriptAsync("notices[2].close()");
+        for (int i = 0; i < 100 && bridge.ActiveCount != 0; i++) await Task.Delay(50);
+        Check(bridge.ActiveCount == 0, "Page close did not remove the notification");
+        Program.Log("verify-tag-replacement-and-close");
+
+        await core.ExecuteScriptAsync("sendNotice(3)");
+        await WaitForPage(core, "events.includes('show3')", "Third notification did not report show");
+        Check(bridge.Received == 3 && bridge.Submitted == submitted + 3, "Web notification totals differ");
+        string id = bridge.LastId;
+        Call(first, "DetachTab", other, new Point(first.Left + 300, first.Top + 180));
+        var second = other.Owner;
+        TransferTo(tab, second, 0);
+        Check(second != first && tab.Owner == second, "Notification source did not move");
+        second.SelectTab(other);
+        await Task.Yield(); // Let the detached form process its queued initial Shown event.
+        first.Hide(); second.Hide();
+        await Task.Delay(150);
+        Check(!first.Visible && !second.Visible, "Windows did not remain hidden before activation test");
+        int previousClicks = bridge.Clicks;
+        WindowsToasts.Activate("AsanaWA.Desktop", id); // Production callbacks must not reach the harness.
+        await Task.Delay(150);
+        Check(bridge.Clicks == previousClicks && !first.Visible && !second.Visible, "Wrong app ID activated a notification");
+        WindowsToasts.Activate("AsanaWA.Desktop.Test", id);
+        WindowsToasts.Activate("AsanaWA.Desktop.Test", id); // A duplicate COM/WinRT callback should be ignored.
+        await WaitForPage(core, "events.includes('click3')", "No click event after transfer");
+        Check(bridge.Clicks == previousClicks + 1 && second.Visible && !first.Visible && tab.View.Visible && !other.View.Visible,
+            "Click did not reveal the current owner and tab exactly once");
+        Check(await core.ExecuteScriptAsync("events.filter(e => e.startsWith('click') || e.startsWith('error')).join(',') === 'click3'") == "true",
+            "Stale, duplicate or failed notification");
+        Program.Log("verify-simulated-click-after-transfer");
     }
 
     static async Task Verify(AppSession session)
@@ -103,5 +225,6 @@ internal static class TransferTests
             cover.Show(); cover.BringToFront();
             Check(session.DropWindow(Tabs(first)[0].Header.PointToScreen(new Point(20,16))) == null, "Covered target accepted");
         }
+        if (VerifyNotifications) await VerifyWebNotifications(session.Notifications, tab, other);
     }
 }

@@ -30,13 +30,14 @@ internal sealed class AppSession : ApplicationContext
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var source = new Icon(stream)) Icon = (Icon)source.Clone();
         tray = new NotifyIcon { Icon = Icon, Text = "Asana WebApp 0.1.0", ContextMenuStrip = menu, Visible = true };
-        Notifications = new NotificationBridge(tray, delegate(BrowserTab tab) {
-            if (!tab.Closed) { tab.Owner.Reveal(); tab.Owner.SelectTab(tab); }
+        Notifications = new NotificationBridge(delegate(BrowserTab tab) {
+            if (tab == null) Reveal();
+            else if (!tab.Closed) { tab.Owner.Reveal(); tab.Owner.SelectTab(tab); }
         });
         menu.Items.Add("Asanaを表示", null, delegate { Reveal(); });
         menu.Items.Add("すべてのウィンドウを表示", null, delegate { foreach (var window in Windows.ToArray()) window.Reveal(); });
         menu.Items.Add("新しいタブ", null, async delegate { var window = Reveal(); if (window != null) await window.OpenHome(); });
-        menu.Items.Add("Windows通知を試験", null, delegate { Notifications.TestWindowsNotification(); });
+        Notifications.AddMenuItems(menu);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("終了", null, async delegate { await ExitApplication(); });
         tray.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Reveal(); };

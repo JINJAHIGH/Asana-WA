@@ -24,12 +24,12 @@ async function notify(delay) {
             result.textContent = '20秒後に通知';
             await new Promise(resolve => setTimeout(resolve, delay));
         }
-        result.textContent = 'Windowsの表示イベントを待っています';
+        result.textContent = 'Windowsへの通知送信を待っています';
         const notice = new Notification('Asana-WA 通知試験', {
             body: delay ? '20秒後の試験通知です。' : '即時の試験通知です。'
         });
         notice.onshow = () => {
-            result.textContent = 'Windowsから表示イベントを受信しました';
+            result.textContent = 'Windowsへ通知を送信しました。バナー表示はWindowsの設定によります。';
             if (location.hash === '#notifications') document.title = 'test-show';
         };
         notice.onerror = () => {
