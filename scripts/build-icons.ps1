@@ -1,4 +1,5 @@
-﻿$ErrorActionPreference = 'Stop'
+﻿param([string]$NotificationPng = '')
+$ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 Add-Type -AssemblyName System.Drawing
 # Convert the cleaned, user-supplied PNG into a multi-resolution ICO. No network/runtime dependency.
@@ -35,4 +36,8 @@ try {
     }
     foreach ($frame in $frames) { $writer.Write($frame) }
 } finally { $writer.Dispose(); $file.Dispose() }
+if ($NotificationPng) {
+    # Reuse the exact PNG stored in the EXE's ICO, including its alpha channel.
+    [IO.File]::WriteAllBytes($NotificationPng, $frames[$sizes.IndexOf(128)])
+}
 Write-Host '7サイズのアイコンを生成しました。'

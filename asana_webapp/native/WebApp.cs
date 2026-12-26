@@ -73,14 +73,14 @@ internal static class Program
         }
     }
 
-    static void Extract(string name)
+    internal static void Extract(string name, string directory = null)
     {
         using (Stream source = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
         using (var buffer = new MemoryStream())
         {
             source.CopyTo(buffer);
             byte[] bytes = buffer.ToArray();
-            string path = Path.Combine(PayloadDirectory, name);
+            string path = Path.Combine(directory ?? PayloadDirectory, name);
             if (File.Exists(path) && File.ReadAllBytes(path).SequenceEqual(bytes)) return;
             string stage = path + "." + Guid.NewGuid().ToString("N");
             File.WriteAllBytes(stage, bytes);

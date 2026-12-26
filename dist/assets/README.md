@@ -6,6 +6,7 @@
 - 保存先: `assets/asana.png`。実行時に外部取得しない。
 - 変換: `scripts/build-icons.ps1` がSystem.DrawingでICOへ変換。16/24/32/48/64/128/256pxのRGBA PNGフレームを収録する。
 - 適用先: 配布EXE、内部C#ホスト、ウィンドウ、タスクバー、Alt+Tab、通知領域、起動演出と演出ウィンドウ。
+- Windows通知のアプリ名の横には、配布EXEと同じICOの128px PNGフレームを再変換せずに使用する。
 - タブにはfaviconを表示しない。AsanaのWebコンテンツ内の画像やアイコンは変更しない。
 - 元画像はラスター画像のため、公式SVGとしてのファイルは作らない。
 

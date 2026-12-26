@@ -37,7 +37,7 @@ internal static class TransferTests
                 try {
                     await Verify(session);
                     string result = "PASS: transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation, inbox delta";
-                    if (VerifyNotifications) result += ", synthetic WebView2 notifications (origin, unread deduplication, show, replacement, JS close, simulated click after transfer, inbox parsing and per-story delivery)";
+                    if (VerifyNotifications) result += ", synthetic WebView2 notifications (origin, unread deduplication, registered icon matches 128x128 EXE frame, show, replacement, JS close, simulated click after transfer, inbox parsing and per-story delivery)";
                     File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), result);
                 }
                 catch (Exception error) { Environment.ExitCode = 1; File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), error.ToString()); }
@@ -82,6 +82,57 @@ internal static class TransferTests
         throw new TimeoutException(message);
     }
 
+    static byte[] EmbeddedBytes(string name)
+    {
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+        using (var buffer = new MemoryStream()) {
+            Check(stream != null, "Missing test resource: " + name);
+            stream.CopyTo(buffer);
+            return buffer.ToArray();
+        }
+    }
+
+    static void VerifyNotificationIcon()
+    {
+        const string registration = @"Software\Classes\AppUserModelId\AsanaWA.Desktop.Test";
+        Uri icon;
+        using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(registration)) {
+            Check(key != null, "Test notification identity was not registered");
+            Check(Uri.TryCreate(key.GetValue("IconUri") as string, UriKind.Absolute, out icon) &&
+                icon.IsFile && !icon.IsUnc && icon.Host.Length == 0 && File.Exists(icon.LocalPath),
+                "Test IconUri does not resolve to a local file");
+        }
+        byte[] registered = File.ReadAllBytes(icon.LocalPath);
+        Check(registered.SequenceEqual(EmbeddedBytes("app.notification.png")), "Registered icon differs from the embedded notification PNG");
+
+        // Compare the original PNG bytes directly, without an Icon.ToBitmap conversion.
+        byte[] ico = EmbeddedBytes("app.ico");
+        int count = BitConverter.ToUInt16(ico, 4);
+        int entry = Enumerable.Range(0, count).Select(i => 6 + 16 * i)
+            .SingleOrDefault(i => ico[i] == 128 && ico[i + 1] == 128);
+        Check(entry != 0, "Missing 128x128 frame in the embedded EXE icon");
+        int size = BitConverter.ToInt32(ico, entry + 8);
+        int offset = BitConverter.ToInt32(ico, entry + 12);
+        Check(size == registered.Length && offset >= 6 + 16 * count && offset <= ico.Length - size &&
+            registered.SequenceEqual(ico.Skip(offset).Take(size)), "Notification PNG differs from the 128x128 EXE frame");
+
+        using (var stream = new MemoryStream(registered))
+        using (var bitmap = new Bitmap(stream)) {
+            Check(bitmap.RawFormat.Guid == System.Drawing.Imaging.ImageFormat.Png.Guid &&
+                bitmap.Width == 128 && bitmap.Height == 128, "Notification icon must decode as a 128x128 PNG");
+            Check(bitmap.GetPixel(0, 0).A == 0 && bitmap.GetPixel(64, 64).A == 0,
+                "Notification mark lost its transparent background or center");
+            // Sample the interior of each of the six red petals in the supplied mark.
+            foreach (var point in new[] { new Point(62, 30), new Point(32, 47), new Point(92, 47),
+                new Point(32, 80), new Point(92, 80), new Point(62, 96) }) {
+                Color pixel = bitmap.GetPixel(point.X, point.Y);
+                Check(pixel.A > 240 && pixel.R > 200 && pixel.G < 130 && pixel.B < 130,
+                    "Missing red petal in the decoded notification icon");
+            }
+        }
+        Program.Log("verify-registered-notification-icon-128");
+    }
+
     static async Task VerifyUnread(NotificationBridge bridge, BrowserTab tab, BrowserTab other)
     {
         var core = tab.View.CoreWebView2;
@@ -97,6 +148,7 @@ internal static class TransferTests
         await peer.ExecuteScriptAsync("document.title = '\u25cf Synthetic task'");
         for (int i = 0; i < 100 && bridge.UnreadSubmitted == 0; i++) await Task.Delay(50);
         Check(bridge.UnreadSubmitted == 1, "Expected one unread notification across both tabs");
+        VerifyNotificationIcon();
         await peer.ExecuteScriptAsync("document.title = '\u25cf Another task'");
         await Task.Delay(3100); // Longer than the debounce interval, still the same unread state.
         Check(bridge.UnreadSubmitted == 1 && bridge.Received == 0, "Duplicate unread or misclassified web event");

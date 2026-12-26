@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Windows.Forms;
@@ -112,10 +109,11 @@ internal sealed class WindowsToasts : IDisposable
             string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Asana-WA", Program.TestMode ? "TestNotifications" : "Notifications");
             Directory.CreateDirectory(directory);
-            iconPath = Path.Combine(directory, "app.png");
-            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
-            using (var icon = new Icon(stream, 64, 64))
-            using (var bitmap = icon.ToBitmap()) bitmap.Save(iconPath, ImageFormat.Png);
+            // Icon.ToBitmap can corrupt PNG-compressed ICO frames. Use the EXE's
+            // original PNG and a new path so Windows won't reuse a cached app.png.
+            const string iconName = "app.notification.png";
+            Program.Extract(iconName, directory);
+            iconPath = Path.Combine(directory, iconName);
             stage = "app-id";
             using (var key = Registry.CurrentUser.CreateSubKey(AppIds + appId))
             {

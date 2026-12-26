@@ -1,12 +1,13 @@
 ﻿param([string]$OutputDirectory = '', [string]$Python = 'python', [switch]$TransferTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-& (Join-Path $PSScriptRoot 'build-icons.ps1')
 & $Python (Join-Path $PSScriptRoot 'prepare_webview2.py')
 if ($LASTEXITCODE -ne 0) { throw 'WebView2 SDKの準備に失敗しました' }
 $sdk = Join-Path $root 'build/webview2-sdk'
 $output = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } elseif ($TransferTests) { Join-Path $root 'build/transfer-tests' } else { Join-Path $root 'build/webview2-prototype' }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
+$notificationPng = Join-Path $output 'app.notification.png'
+& (Join-Path $PSScriptRoot 'build-icons.ps1') -NotificationPng $notificationPng
 $exe = Join-Path $output 'Asana-WebApp.exe'
 if (Test-Path -LiteralPath $exe) { Remove-Item -LiteralPath $exe }
 $refs = @('System.dll','System.Windows.Forms.dll','System.Drawing.dll','System.Core.dll',
@@ -18,6 +19,7 @@ $refs = @('System.dll','System.Windows.Forms.dll','System.Drawing.dll','System.C
 $options = @('/platform:x64', '/optimize+')
 $options += ('/win32icon:"{0}"' -f (Join-Path $root 'assets/asana.ico'))
 $options += ('/resource:"{0}",app.ico' -f (Join-Path $root 'assets/asana.ico'))
+$options += ('/resource:"{0}",app.notification.png' -f $notificationPng)
 foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')) {
     $options += ('/resource:"{0}",{1}' -f (Join-Path $sdk $name), $name)
 }
