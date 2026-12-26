@@ -44,7 +44,13 @@ def build():
     pyinstaller_license = next((ROOT / '.venv-build/Lib/site-packages').glob('pyinstaller-*.dist-info/licenses/COPYING.txt'))
     shutil.copy2(pyinstaller_license, package / 'licenses/PyInstaller-COPYING.txt')
     shutil.copytree(ROOT / 'docs', package / 'docs')
-    shutil.copytree(ROOT / 'templates', package / 'templates')
+    config = json.loads((ROOT / 'build-config.json').read_text(encoding='utf-8-sig'))
+    shared = Path(config['sharedTemplates'])
+    # An absolute folder is managed outside the release. Never copy its contents into Git.
+    if not shared.is_absolute():
+        if shared.anchor or not shared.parts or '..' in shared.parts:
+            raise ValueError('sharedTemplates には配布フォルダー内の相対パスか絶対パスを指定してください。')
+        shutil.copytree(ROOT / 'templates', package / shared)
     (package / 'assets').mkdir()
     shutil.copy2(ROOT / 'assets/README.md', package / 'assets/README.md')
     metadata = {'version': '0.1.0', 'webview2_sdk': '1.0.4402.50', 'architecture': 'x64',

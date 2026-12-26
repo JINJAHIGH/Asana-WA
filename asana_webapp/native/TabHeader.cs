@@ -39,10 +39,8 @@ internal sealed class TabButton : Button
         using (var brush = new SolidBrush(Selected ? Color.White : hover ? Color.FromArgb(238, 238, 240) : Band))
             g.FillPath(brush, path);
         if (CloseGlyph) {
-            float cx = Width / 2F, cy = Height / 2F, d = 3 * scale;
-            using (var pen = new Pen(ForeColor, 1.2F * scale)) {
-                g.DrawLine(pen, cx-d, cy-d, cx+d, cy+d); g.DrawLine(pen, cx+d, cy-d, cx-d, cy+d);
-            }
+            int size = (int)Math.Round(11 * scale);
+            FontIcons.Draw(g, "close", new Rectangle((Width-size)/2, (Height-size)/2, size, size), ForeColor);
         } else {
             if (Vertical && Selected) {
                 using (var pen = new Pen(Color.FromArgb(233, 63, 80), 3 * scale)) {
@@ -97,28 +95,13 @@ internal sealed class TabCommand : Button
             using (var path = TabButton.Rounded(new RectangleF(0, 0, Width-1, Height-1), 7*s))
             using (var fill = new SolidBrush(Color.FromArgb(245, 245, 247))) g.FillPath(fill, path);
         }
-        var state = g.Save();
-        g.TranslateTransform(ShowLabel ? 18*s : Width/2F, Height/2F);
-        g.ScaleTransform(s, s);
         var color = Enabled ? ForeColor : SystemColors.GrayText;
-        using (var pen = new Pen(color, 1.45F))
-        using (var brush = new SolidBrush(color)) {
-            pen.StartCap = pen.EndCap = LineCap.Round;
-            if (Glyph == Symbol.New) {
-                g.DrawLine(pen, -5, 0, 5, 0); g.DrawLine(pen, 0, -5, 0, 5);
-            } else if (Glyph == Symbol.More) {
-                for (int x = -5; x <= 5; x += 5) g.FillEllipse(brush, x-1.35F, -1.35F, 2.7F, 2.7F);
-            } else if (Glyph == Symbol.Expand || Glyph == Symbol.Collapse) {
-                if (Glyph == Symbol.Expand) g.ScaleTransform(-1, 1);
-                g.DrawLine(pen, -6, -6, -6, 6);
-                g.DrawLines(pen, new Point[] { new Point(4, -5), new Point(-1, 0), new Point(4, 5) });
-            } else {
-                using (var shape = TabButton.Rounded(new RectangleF(-7,-6,14,12), 2)) g.DrawPath(pen, shape);
-                if (Glyph == Symbol.Vertical) g.DrawLine(pen, -2, -6, -2, 6);
-                else g.DrawLine(pen, -7, -2, 7, -2);
-            }
-        }
-        g.Restore(state);
+        string key = Glyph == Symbol.New ? "add" : Glyph == Symbol.Collapse ? "compact" :
+            Glyph == Symbol.Expand ? "expand" : Glyph == Symbol.More ? "more" :
+            Glyph == Symbol.Vertical ? "vertical" : "horizontal";
+        int size = (int)Math.Round((Glyph == Symbol.New ? 14 : 16) * s);
+        int cx = ShowLabel ? (int)(18*s) : Width/2;
+        FontIcons.Draw(g, key, new Rectangle(cx-size/2, (Height-size)/2, size, size), color);
         if (ShowLabel) TextRenderer.DrawText(g, AccessibleName, Font,
             new Rectangle((int)(34*s), 0, Math.Max(1, Width-(int)(40*s)), Height), color, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -3, -3));

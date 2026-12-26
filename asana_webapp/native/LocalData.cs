@@ -46,6 +46,7 @@ internal sealed class LocalData
     internal const int JsonLimit = 16 * 1024 * 1024;
     const int TemplateBudget = 12 * 1024 * 1024;
     readonly string sharedDir, personalDir, preferencesFile, historyFile, favoritesFile;
+    readonly StoragePaths paths;
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = JsonLimit };
     static readonly Encoding Utf8 = new UTF8Encoding(false, true);
     HashSet<string> favorites = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -53,18 +54,25 @@ internal sealed class LocalData
     internal Options Settings { get; private set; }
     internal List<HistoryEntry> History { get; private set; }
     internal List<PromptTemplate> Templates { get; private set; }
-    internal string Warning { get { return preferencesWarning + historyWarning + favoriteWarning + templateWarning; } }
+    internal string Warning { get { return paths.Warning + preferencesWarning + historyWarning + favoriteWarning + templateWarning; } }
 
-    internal LocalData(string dataDirectory, string toolDirectory)
+    internal LocalData(StoragePaths paths)
     {
+        this.paths = paths;
+        var dataDirectory = paths.Settings;
         Settings = new Options();
         History = new List<HistoryEntry>();
         Templates = new List<PromptTemplate>();
         preferencesFile = Path.Combine(dataDirectory, "settings.json");
         historyFile = Path.Combine(dataDirectory, "task-history.json");
         favoritesFile = Path.Combine(dataDirectory, "favorites.json");
-        personalDir = Path.Combine(dataDirectory, "personal-templates");
-        sharedDir = Path.Combine(toolDirectory, "templates");
+        personalDir = paths.Personal;
+        sharedDir = paths.Shared;
+        if (paths.Unavailable) {
+            Settings = new Options { history = false, clipboard = false, privacy = true };
+            try { ReloadTemplates(); } catch (InvalidOperationException ex) { templateWarning = ex.Message; }
+            return;
+        }
         try {
             var saved = Read<Dictionary<string, object>>(preferencesFile);
             if (saved != null) {
@@ -102,8 +110,14 @@ internal sealed class LocalData
         return data;
     }
 
-    static void Write(string path, string contents)
+    void RequireStorage()
     {
+        if (paths.Unavailable) throw new InvalidOperationException(paths.Warning);
+    }
+
+    void Write(string path, string contents)
+    {
+        RequireStorage();
         string stage = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -181,6 +195,7 @@ internal sealed class LocalData
 
     internal void Clear()
     {
+        RequireStorage();
         try { if (File.Exists(historyFile)) File.Delete(historyFile); }
         catch (Exception) { throw new InvalidOperationException("閲覧履歴を消去できませんでした。"); }
         History.Clear();
@@ -251,7 +266,7 @@ internal sealed class LocalData
                 }
             }
         } catch (Exception) { invalid = true; }
-        try { if (Directory.Exists(personalDir)) ReadFolder(result, personalDir, false, ref budget); }
+        try { if (!paths.Unavailable && Directory.Exists(personalDir)) ReadFolder(result, personalDir, false, ref budget); }
         catch (Exception) { invalid = true; }
         foreach (var item in result) item.favorite = favorites.Contains(item.id);
         Templates = result;
@@ -291,6 +306,7 @@ internal sealed class LocalData
 
     internal void Delete(string id)
     {
+        RequireStorage();
         var item = Find(id);
         string file = PersonalFile(item);
         if (item.favorite) Favorite(id);

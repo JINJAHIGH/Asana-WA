@@ -42,10 +42,8 @@ internal sealed class NotificationBridge : IDisposable
     readonly Dictionary<BrowserTab, string> workspaces = new Dictionary<BrowserTab, string>();
     readonly Dictionary<string, Inbox> inboxes = new Dictionary<string, Inbox>();
     bool unreadEnabled, storiesEnabled;
-    readonly string option = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Asana-WA", "notify-unread.enabled");
-    readonly string storiesOption = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "Asana-WA", "notify-stories.enabled");
+    readonly string option, storiesOption;
+    readonly StoragePaths paths;
 
     internal int Received { get; private set; }
     internal int Submitted { get; private set; }
@@ -66,12 +64,15 @@ internal sealed class NotificationBridge : IDisposable
         }
     }
 
-    internal NotificationBridge(Action<BrowserTab> show)
+    internal NotificationBridge(StoragePaths paths, Action<BrowserTab> show)
     {
+        this.paths = paths;
+        option = Path.Combine(paths.Settings, "notify-unread.enabled");
+        storiesOption = Path.Combine(paths.Settings, "notify-stories.enabled");
         reveal = show;
         windows = new WindowsToasts(Clicked, id => Finish(id, true), Failed);
-        unreadEnabled = !Program.TestMode && File.Exists(option);
-        storiesEnabled = !Program.TestMode && File.Exists(storiesOption);
+        unreadEnabled = !Program.TestMode && !paths.Unavailable && File.Exists(option);
+        storiesEnabled = !Program.TestMode && !paths.Unavailable && File.Exists(storiesOption);
         debounce.Tick += delegate {
             debounce.Stop();
             foreach (var pair in inboxes.ToArray()) {
@@ -106,7 +107,7 @@ internal sealed class NotificationBridge : IDisposable
             Trusted(tab.View.CoreWebView2.Source);
     }
 
-    internal void AddMenuItems(ContextMenuStrip menu)
+    internal void AddMenuItems(ContextMenuStrip menu, bool includeTools = true)
     {
         var stories = new ToolStripMenuItem("受信トレイの新着を本文付きで個別通知");
         menu.Opening += delegate { stories.Checked = storiesEnabled; };
@@ -130,15 +131,17 @@ internal sealed class NotificationBridge : IDisposable
             if (SaveOption(option, enable)) UnreadEnabled = enable;
         };
         menu.Items.Add(toggle);
+        if (!includeTools) return;
         menu.Items.Add("Windows通知を試験", null, delegate {
             if (!TestWindowsNotification()) MessageBox.Show(Status(), "Asana WebApp");
         });
         menu.Items.Add("通知について", null, delegate { MessageBox.Show(Status(), "Asana WebApp"); });
     }
 
-    static bool SaveOption(string path, bool enable)
+    bool SaveOption(string path, bool enable)
     {
         if (Program.TestMode) return true;
+        if (paths.Unavailable) { MessageBox.Show(paths.Warning, "Asana WebApp"); return false; }
         try {
             if (enable) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, "1"); }
             else File.Delete(path);
@@ -196,11 +199,12 @@ internal sealed class NotificationBridge : IDisposable
         catch (COMException) { return false; }
     }
 
-    string Status()
+    internal string Status()
     {
         string setting = windows.Setting;
         string readers = String.Join("、", inboxes.Values.Where(i => i.Reader != null).Select(i => i.Reader.Status));
         return "Windows 通知　" + (setting == "Enabled" ? "有効" : setting) +
+            "\nプライバシーモード　" + (Privacy ? "オン" : "オフ") +
             "\n今回の起動中の集計" + (Program.TestMode ? "（試験ページ）" : "") +
             "\n本文付き個別通知　" + (!storiesEnabled ? "無効" : readers == "" ? "ログイン待ち" : readers) +
             "　Windows 送信 " + StorySubmitted + " 件" +

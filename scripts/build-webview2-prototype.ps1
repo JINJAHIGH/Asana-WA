@@ -1,6 +1,18 @@
 ﻿param([string]$OutputDirectory = '', [string]$Python = 'python', [switch]$TransferTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+$configPath = Join-Path $root 'build-config.json'
+$config = Get-Content -LiteralPath $configPath -Encoding UTF8 -Raw | ConvertFrom-Json
+foreach ($setting in @('sharedTemplates','userDataRoot')) {
+    $path = $config.$setting
+    if ($path -isnot [string] -or [string]::IsNullOrWhiteSpace($path) -or $path -ne $path.Trim() -or
+        $path -match '(^|[\\/])\.\.([\\/]|$)|[<>"|?*\x00-\x1f]|^([a-z]:($|[^\\/])|[\\/](?![\\/]))|^(?![a-z]:).*:|^[a-z]:.*:') {
+        throw "build-config.json の $setting に有効なフォルダーを指定してください。"
+    }
+}
+if ($config.userDataRoot -notmatch '^([a-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)') {
+    throw 'userDataRoot はドライブ名を含む絶対パスまたは UNC パスで指定してください。'
+}
 & $Python (Join-Path $PSScriptRoot 'prepare_webview2.py')
 if ($LASTEXITCODE -ne 0) { throw 'WebView2 SDKの準備に失敗しました' }
 $sdk = Join-Path $root 'build/webview2-sdk'
@@ -20,6 +32,8 @@ $options = @('/platform:x64', '/optimize+')
 $options += ('/win32icon:"{0}"' -f (Join-Path $root 'assets/asana.ico'))
 $options += ('/resource:"{0}",app.ico' -f (Join-Path $root 'assets/asana.ico'))
 $options += ('/resource:"{0}",app.notification-color.png' -f $notificationPng)
+$options += ('/resource:"{0}",build-config.json' -f $configPath)
+$options += ('/resource:"{0}",fontawesome-icons.json' -f (Join-Path $root 'assets/fontawesome-icons.json'))
 foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')) {
     $options += ('/resource:"{0}",{1}' -f (Join-Path $sdk $name), $name)
 }
@@ -41,7 +55,7 @@ $sources = @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root
 $sources += (Join-Path $root 'asana_webapp/native/WindowsToasts.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxReader.cs')
 $sources += (Join-Path $root 'asana_webapp/native/InboxDelta.cs')
-foreach ($name in @('TabLayout.cs','ModernMenu.cs','LocalData.cs','Features.cs','Hub.cs')) {
+foreach ($name in @('TabLayout.cs','ModernMenu.cs','FontIcons.cs','StoragePaths.cs','LocalData.cs','Features.cs','Hub.cs')) {
     $sources += (Join-Path $root "asana_webapp/native/$name")
 }
 if ($TransferTests) {

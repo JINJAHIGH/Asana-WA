@@ -75,7 +75,7 @@ internal sealed partial class BrowserForm
             };
             core.WebMessageReceived += HubMessage;
             core.ProcessFailed += delegate { if (hubView == view && !closing) BeginInvoke(new Action(CloseHub)); };
-            core.NavigateToString(ResourceText("hub.html"));
+            core.NavigateToString(ResourceText("hub.html").Replace("__FONT_AWESOME_JSON__", FontIcons.Json));
             await Task.Delay(10000);
             if (hubView == view && !view.Visible && Visible) throw new TimeoutException();
         } catch (Exception e) {
@@ -99,7 +99,7 @@ internal sealed partial class BrowserForm
                 var request = Json.Deserialize<Request>(raw);
                 if (request == null) return;
                 var data = session.Data;
-                string saved = null, error = null;
+                string saved = null, error = null, notice = null;
                 switch (request.action) {
                     case "ready":
                         try { data.ReloadTemplates(); } catch (InvalidOperationException ex) { error = ex.Message; }
@@ -110,6 +110,14 @@ internal sealed partial class BrowserForm
                         view.Visible = true; view.BringToFront(); view.Focus();
                         break;
                     case "settings": SaveSettings(request.settings); break;
+                    case "testNotification":
+                        notice = session.Notifications.TestWindowsNotification()
+                            ? "Windows にテスト通知を送りました。通知センターで表示を確認してください。"
+                            : session.Notifications.Status();
+                        break;
+                    case "aboutNotifications":
+                        notice = session.Notifications.Status();
+                        break;
                     case "clear": data.Clear(); historyWarning = null; break;
                     case "open":
                         if (!data.History.Any(row => row.url == request.url) || !IsTaskPage(request.url)) return;
@@ -123,7 +131,7 @@ internal sealed partial class BrowserForm
                     case "close": CloseHub(); return;
                     default: return;
                 }
-                SendState(error, saved);
+                SendState(error, saved, notice);
             } catch (InvalidOperationException ex) { SendState(ex.Message, null); }
               catch (Exception) { SendState("操作に失敗しました。入力内容を確認してください。", null); }
         }));
@@ -131,7 +139,7 @@ internal sealed partial class BrowserForm
 
     async void OpenFromHistory(string url) { await OpenLink(url); }
 
-    void SendState(string error, string saved)
+    void SendState(string error, string saved, string notice = null)
     {
         if (hubView == null || closing || hubView.IsDisposed) return;
         var data = session.Data;
@@ -139,7 +147,7 @@ internal sealed partial class BrowserForm
             hubView.CoreWebView2.PostWebMessageAsJson(Json.Serialize(new {
                 type = "state", page = hubPage, canInsert = hubTarget != null,
                 settings = data.Settings, history = data.History, templates = data.Templates,
-                icon = Mark, backdrop = backdrop, error = error, savedId = saved
+                icon = Mark, backdrop = backdrop, error = error, savedId = saved, notice = notice
             }));
             backdrop = null;
         } catch (Exception e) { Program.Log("hub-state " + e.GetType().Name); CloseHub(); }

@@ -10,7 +10,7 @@
   color-scheme: light;
   --ink: #22252e; --muted: #616879; --edge: #e2e5eb; --surface: #fff;
   --base: #f8f9fb; --soft: #f0f2f6; --accent: #0866db; --accent-hover: #005bc6;
-  --tint: #e7f0ff; --red: #c53939; --gold: #c68109;
+  --tint: #e7f0ff; --red: #c53939;
   --pad: clamp(19px, 2.8vw, 31px);
   font: 14px/1.52 "Segoe UI Variable", "Yu Gothic UI", Meiryo, sans-serif;
   color: var(--ink); background: #dce1eb;
@@ -36,7 +36,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:fo
 }
 input, textarea { background: var(--surface); border: 1px solid #d6dae3; padding: 8px 11px; border-radius: 9px; min-width: 0; width: 100%; }
 input::placeholder, textarea::placeholder { color: #71798a; }
-svg { width: 18px; height: 18px; flex: none; }
+svg { width: 15px; height: 15px; flex: none; fill: currentColor; pointer-events: none; }
 ::-webkit-scrollbar { height: 7px; width: 7px; }
 ::-webkit-scrollbar-thumb { border-radius: 9px; background: #45516a3d; }
 ::-webkit-scrollbar-thumb:hover { background: #45516a6a; }
@@ -55,8 +55,21 @@ svg { width: 18px; height: 18px; flex: none; }
 .link { color: var(--accent); font-size: 13px; }
 #backdrop { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: fill; filter: blur(20px) saturate(105%); transform: scale(1.085); pointer-events: none; }
 #veil {
-  position: fixed; inset: 0; display: grid; place-items: center;
+  position: fixed; inset: 0; display: grid; place-items: center; isolation: isolate;
+}
+#veil::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: linear-gradient(120deg, #2530474d, #18263e57);
+}
+/* Tilt just the panel on entry. The blurred preview stays still. */
+@keyframes reveal { from { opacity: 0; } to { opacity: 1; } }
+@keyframes settle {
+  from { transform: perspective(1100px) translateY(-8px) rotateX(-9deg) scale(.93); }
+  to   { transform: perspective(1100px) translateY(0) rotateX(0) scale(1); }
+}
+@media(prefers-reduced-motion:no-preference) {
+  #veil::before { animation: reveal .16s ease-out; }
+  #panel { animation: reveal .15s ease-out, settle .24s cubic-bezier(.2,.78,.28,1.07); }
 }
 #panel {
   width: min(870px, calc(100vw - 60px)); height: min(590px, calc(100vh - 62px));
@@ -65,6 +78,7 @@ svg { width: 18px; height: 18px; flex: none; }
   box-shadow: 0 1px 1px #1520331a, 0 8px 26px #101a3329, 0 26px 76px #101a3345;
   background: #f9fafce6; position: relative; isolation: isolate;
 }
+#panel[data-page="settings"] { height: min(624px, calc(100vh - 62px)); }
 #panel[data-page="templates"] { width: min(960px, calc(100vw - 60px)); height: min(635px, calc(100vh - 62px)); }
 #rail {
   display: flex; flex-direction: column; gap: 15px; border-right: 1px solid #25385a1a;
@@ -76,14 +90,14 @@ svg { width: 18px; height: 18px; flex: none; }
 #nav, #filters { display: flex; flex-direction: column; gap: 3px; }
 #filters:not(:empty) { min-height: 0; overflow-y: auto; }
 #panel[data-page="templates"] #rail { gap: 10px; }
-#panel[data-page="templates"] .rail-note { padding-top: 0; line-height: 1.5; }
+.rail-note:empty { display: none; }
 .nav-item, .filter { width: 100%; justify-content: flex-start; text-align: left; min-height: 38px; padding: 6px 10px; gap: 10px; border-radius: 9px; }
 .nav-item[aria-current=page] { background: #106ce5; color: white; box-shadow: 0 2px 4px #075ac521; }
-.nav-item svg { color: #586175; }
+.nav-item svg { width: 16px; height: 16px; color: #586175; }
 .nav-item[aria-current=page] svg { color: inherit; }
 #filters:not(:empty) { border-top: 1px solid #19294917; padding-top: 13px; }
 .filter { font-size: 13px; gap: 7px; padding: 5px 9px; min-height: 31px; }
-.filter svg { width: 16px; height: 16px; color: var(--muted); }
+.filter svg { width: 14px; height: 14px; color: var(--muted); }
 .filter[aria-pressed=true] { background: #0b4d9414; color: #094d9f; font-weight: 600; }
 .filter[aria-pressed=true] svg { color: inherit; }
 .filter small { margin-left: auto; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
@@ -107,8 +121,11 @@ svg { width: 18px; height: 18px; flex: none; }
 .setting .text { flex: 1; min-width: 0; }
 .setting .text p:first-child { font-weight: 600; }
 .setting .muted { margin-top: 1px; }
+.notification-tools { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 0 13px 44px; border-bottom: 1px solid #eceef2; }
+.notification-tools button { padding: 7px 10px; color: #35415a; }
+.notification-tools svg { color: var(--accent); width: 14px; height: 14px; }
 .tile { width: 31px; height: 31px; flex: none; border-radius: 9px; display: grid; place-items: center; color: white; background: linear-gradient(155deg, var(--a), var(--b)); box-shadow: inset 0 1px #ffffff47, inset 0 -1px #12193f12; }
-.tile svg { width: 19px; height: 19px; }
+.tile svg { width: 16px; height: 16px; }
 .blue { --a:#3ea4fc; --b:#186beb; }
 .indigo { --a:#8d88fc; --b:#6454d6; }
 .aqua { --a:#3bc5cc; --b:#0898ac; }
@@ -117,7 +134,7 @@ svg { width: 18px; height: 18px; flex: none; }
 .orange { --a:#ffa753; --b:#ed7628; }
 .segment { display: flex; flex: none; padding: 3px; gap: 2px; border-radius: 10px; background: #eef0f4; box-shadow: inset 0 0 0 1px #20273606; }
 .segment button { font-size: 13px; padding: 5px 12px; gap: 6px; color: #596272; border-radius: 7px; }
-.segment svg { width: 16px; height: 16px; }
+.segment svg { width: 14px; height: 14px; }
 .segment [aria-pressed=true] { background: white; color: var(--ink); box-shadow: 0 1px 3px #15234421, 0 0px 1px #15234433; }
 .toggle { width: 40px; height: 24px; border-radius: 30px; padding: 2px; flex-shrink: 0; justify-content: flex-start; background: #c9ccd4; transition: background .17s; }
 .toggle:hover { background: #b8bdc7; }
@@ -138,7 +155,8 @@ svg { width: 18px; height: 18px; flex: none; }
 .visit .source { margin-left: auto; flex: none; padding: 2px 7px; border-radius: 6px; font-size: 11.5px; background: var(--soft); color: var(--muted); }
 .visit .inbox { background: var(--tint); color: #1759a4; }
 .visit time { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
-.visit svg { color: #778295; width: 16px; }
+.visit svg { color: #778295; width: 14px; }
+.visit svg:last-child { width: 12px; }
 .visit:hover svg { color: var(--accent); }
 .visit-group { padding: 4px 9px; }
 .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 160px; height: 100%; text-align: center; color: var(--muted); padding: 10px; }
@@ -157,9 +175,12 @@ svg { width: 18px; height: 18px; flex: none; }
 .template-title strong { font-size: 13.5px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .template-title .muted { font-size: 11.5px; max-width: 100%; }
 .selected .template-title strong { color: #084fbc; }
-.star { align-self: flex-start; color: #929bae; margin-top: 4px; }
+.star { align-self: flex-start; color: #67748d; margin-top: 4px; opacity: 0; pointer-events: none; }
+.template.selected .star, .template:hover .star, .star[aria-pressed=true], .star:focus-visible {
+  opacity: 1; pointer-events: auto;
+}
 .star svg { width: 16px; height: 16px; }
-.star[aria-pressed=true] path { stroke: var(--gold); fill: #ffbd36; }
+.star[aria-pressed=true] path { fill: #ffbd36; }
 .preview { display: flex; min-width: 0; min-height: 0; flex-direction: column; }
 .preview-text { padding: 20px 21px 12px; flex: 1; overflow-y: auto; }
 .meta { display: flex; gap: 7px; align-items: center; margin-bottom: 9px; font-size: 11.5px; color: var(--muted); }
@@ -169,7 +190,7 @@ svg { width: 18px; height: 18px; flex: none; }
 .actions { display: flex; align-items: center; gap: 6px; padding: 13px 15px; flex-wrap: wrap; border-top: 1px solid #e6e8ed; }
 .actions button { padding: 7px 9px; font-size: 13px; gap: 5px; }
 .actions .primary { margin-left: auto; padding-inline: 13px; }
-.actions svg { width: 16px; height: 16px; }
+.actions svg { width: 14px; height: 14px; }
 .editor { display: flex; flex-direction: column; gap: 15px; min-height: 0; flex: 1; overflow-y: auto; padding: 0 var(--pad) var(--pad); }
 .fields { display: grid; grid-template-columns: 1.5fr 1fr; gap: 15px; }
 .field { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -180,13 +201,15 @@ svg { width: 18px; height: 18px; flex: none; }
 .edit-buttons { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
 .edit-buttons .muted { margin-right: auto; }
 #alert { margin: 0 var(--pad) 8px; border-radius: 8px; padding: 9px 12px; color: #9c2637; background: #ffe8e8; font-size: 13px; }
-#ask { border: 0; color: inherit; width: min(372px, 90vw); margin: auto; padding: 23px; border-radius: 17px; box-shadow: 0 7px 50px #13213d3b; }
-#ask::backdrop { background: #1b253f50; backdrop-filter: blur(6px); }
-#ask p { font-size: 13px; margin: 9px 0 20px; color: var(--muted); overflow-wrap: anywhere; }
-#ask div { display: flex; gap: 9px; justify-content: flex-end; }
+dialog { border: 0; color: inherit; width: min(372px, 90vw); margin: auto; padding: 23px; border-radius: 17px; box-shadow: 0 7px 50px #13213d3b; }
+dialog::backdrop { background: #1b253f50; backdrop-filter: blur(6px); }
+dialog p { font-size: 13px; margin: 9px 0 20px; color: var(--muted); overflow-wrap: anywhere; }
+dialog div { display: flex; gap: 9px; justify-content: flex-end; }
+#notice { width: min(528px,90vw); }
+#notice p { white-space: pre-line; line-height: 1.9; user-select: text; }
 @media(max-width:840px),(max-height:550px) {
   :root { --pad: 17px; }
-  #panel, #panel[data-page=templates] { width: calc(100vw - 26px); height: calc(100vh - 26px); grid-template-columns: 157px minmax(0,1fr); border-radius: 16px; }
+  #panel[data-page] { width: calc(100vw - 26px); height: calc(100vh - 26px); grid-template-columns: 157px minmax(0,1fr); border-radius: 16px; }
   #rail { padding: 14px 8px; gap: 10px; }
   .brand { gap: 7px; font-size: 14px; }
   .brand img { width: 23px; height: 23px; }
@@ -194,6 +217,7 @@ svg { width: 18px; height: 18px; flex: none; }
   h1 { font-size: 19px; }
   .group { padding-inline: 12px; }
   .setting { gap: 10px; }
+  .notification-tools { padding-left: 41px; }
   .segment button { padding-inline: 8px; }
   .library { grid-template-columns: minmax(162px, 35%) minmax(0, 1fr); }
   .preview-text { padding: 13px; }
@@ -203,7 +227,7 @@ svg { width: 18px; height: 18px; flex: none; }
 }
 @media(max-width:720px) {
   :root { --pad: 12px; }
-  #panel, #panel[data-page=templates] { grid-template-columns: 138px minmax(0,1fr); }
+  #panel[data-page] { grid-template-columns: 138px minmax(0,1fr); }
   .brand { font-size: 12px; margin-inline: 3px; }
   .brand img { width: 20px; height: 20px; }
   .nav-item, .filter { font-size: 12px; gap: 6px; padding-inline: 6px; }
@@ -214,17 +238,17 @@ svg { width: 18px; height: 18px; flex: none; }
   .catalog { padding: 4px; }
   .tile { width: 26px; height: 26px; }
   .setting { gap: 9px; }
+  .notification-tools { padding-left: 35px; }
   .editor { gap: 10px; }
   .fields { gap: 8px; }
   .actions button { font-size: 12px; }
 }
-@media(max-height:550px) { #panel[data-page=templates] .rail-note { display: none; } }
-@media(prefers-reduced-motion:reduce) { * { transition: none !important; } }
+@media(prefers-reduced-motion:reduce) { *, *::before { transition: none !important; } }
 </style>
 </head>
 <body>
 <img id="backdrop" alt="" hidden>
-<div id="veil">
+<div id="veil" hidden>
   <section id="panel" role="dialog" aria-modal="true" aria-labelledby="heading" hidden>
     <aside id="rail">
       <div class="brand"><img id="app-icon" alt="" hidden><span>Asana WebApp</span></div>
@@ -237,6 +261,10 @@ svg { width: 18px; height: 18px; flex: none; }
       <p id="alert" role="alert" hidden></p>
       <div id="page"></div>
     </main>
+    <dialog id="notice" aria-labelledby="notice-title" aria-describedby="notice-text">
+      <h2 id="notice-title"></h2><p id="notice-text"></p>
+      <div><button type="button" class="primary" id="dismiss-notice" autofocus>閉じる</button></div>
+    </dialog>
     <dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
       <h2 id="ask-title"></h2><p id="ask-text"></p>
       <div><button type="button" class="btn" id="stay" autofocus>キャンセル</button><button type="button" class="destructive" id="proceed"></button></div>
@@ -248,30 +276,8 @@ svg { width: 18px; height: 18px; flex: none; }
 const host = window.chrome.webview;
 const byId = id => document.getElementById(id);
 const panel = byId('panel'), page = byId('page'), filters = byId('filters'), ask = byId('ask');
-const icons = {
-  close: 'M6 6l12 12M18 6L6 18',
-  settings: 'M10 2h4l.7 2.6 2 .9L19 4l2.5 3-1.4 2.3.8 2 2.1.7v3l-2.7.6-.9 1.7.7 2.4L17 22l-2.5-1.3-2 .4L11 23H8l-.6-2.6-2-.9L3 20 1 17l1.5-2.6-.4-2-1.7-1V8l2.8-.7L4.5 6l-.4-2 3-1.7 1.8 1.2Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
-  history: 'M3.3 8a9.4 9.4 0 1 1-.2 7M3 3v5.5h5.5M12 7v5l3 2',
-  templates: 'M4 3h6v7H3V4a1 1 0 0 1 1-1Zm10 0h6a1 1 0 0 1 1 1v6h-7Zm-11 11h7v7H4a1 1 0 0 1-1-1Zm11 0h7v6a1 1 0 0 1-1 1h-6Z',
-  horizontal: 'M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M2 9h20M10 4v5',
-  vertical: 'M4 4h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M9 4v16M2 10h7',
-  compact: 'M3 5h18M3 19h18M6 9l-3 3 3 3M18 9l3 3-3 3M3 12h18',
-  text: 'M4 8V5h16v3M12 5v14M8 19h8',
-  privacy: 'M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1ZM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
-  clipboard: 'M8 5H6q-2 0-2 2v12q0 2 2 2h12q2 0 2-2V7q0-2-2-2h-2M8 3h8v4H8ZM8 12h8M8 16h6',
-  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
-  open: 'M6 18 18 6M6 6h12v12',
-  task: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6',
-  add: 'M4 12h16M12 4v16',
-  star: 'M12 2l3 6.4 7 .9-5.1 5 1.2 7-6.1-3.2-6.2 3.2 1.2-7-5-5 7-.9Z',
-  shared: 'M9 11a4 4 0 1 1 0-8 4 4 0 1 1 0 8M2 21v-2a7 6 0 0 1 14 0v2M16 4a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 4 5v2',
-  personal: 'M12 11a4 4 0 1 1 0-8 4 4 0 1 1 0 8M4 21a8 7 0 0 1 16 0Z',
-  folder: 'M3 5H9l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z',
-  edit: 'M5 15 17 3a1.5 1.5 0 0 1 2 0l2 2a1.5 1.5 0 0 1 0 2L9 19l-6 2ZM15 5l4 4',
-  copy: 'M10 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM5 15H3V3h12v2',
-  trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
-  insert: 'M20 5v9H4M10 8l-6 6 6 6'
-};
+// Font Awesome Free. The host inserts the bundled vector paths before navigation.
+const icons = __FONT_AWESOME_JSON__;
 const headings = {settings:'設定', history:'閲覧履歴', templates:'テンプレート'};
 let data, current, pending, draft, selected = '', scope = 'all', searchTerm = '', historyTerm = '';
 let rows, listBody, preview;
@@ -286,14 +292,10 @@ function element(tag, cls='', text='') {
 function icon(key) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
-  svg.setAttribute('viewBox','0 0 24 24');
+  const glyph = icons[key];
+  svg.setAttribute('viewBox','0 0 '+glyph.width+' '+glyph.height);
   svg.setAttribute('aria-hidden','true');
-  path.setAttribute('fill', 'none');
-  path.setAttribute('stroke', 'currentColor');
-  path.setAttribute('stroke-width','1.75');
-  path.setAttribute('stroke-linecap','round');
-  path.setAttribute('stroke-linejoin','round');
-  path.setAttribute('d', icons[key]);
+  path.setAttribute('d',glyph.path);
   svg.append(path);
   return svg;
 }
@@ -331,6 +333,7 @@ function confirmAction(heading, text, action, confirmed) {
   ask.showModal();
 }
 byId('stay').onclick = () => ask.close();
+byId('dismiss-notice').onclick = () => byId('notice').close();
 function leaveEditor(next) {
   if (pending === 'save') return;
   const leave = () => { draft = null; next(); };
@@ -342,7 +345,7 @@ byId('close').append(icon('close'));
 byId('close').onclick = closePanel;
 byId('veil').addEventListener('click', e => { if (e.target === e.currentTarget) closePanel(); });
 document.addEventListener('keydown', e => {
-  if (e.isComposing || e.repeat || ask.open) return;
+  if (e.isComposing || e.repeat || ask.open || byId('notice').open) return;
   if (e.key === 'Escape') {
     e.preventDefault();
     if (draft) leaveEditor(() => display('templates')); else closePanel();
@@ -366,9 +369,9 @@ function display(key) {
   filters.replaceChildren();
   page.replaceChildren();
   byId('note').textContent = {
-    settings:'この PC に自動保存します。',
-    history:'この PC で開いたタスクを新しい順に最大200件表示します。',
-    templates:'共用ファイルの保存先は EXE 横の templates フォルダーです。'
+    settings:'変更は自動で保存されます。',
+    history:'最近開いたタスクを新しい順に最大200件表示します。',
+    templates:''
   }[current];
   if (current === 'settings') settingsPage();
   if (current === 'history') historyPage();
@@ -417,7 +420,17 @@ function settingsPage() {
   toggle(tabs,'autoName','text','aqua','タスク名を優先して表示','受信トレイでも開いているタスク名をタブに表示');
   const options = group('通知とプライバシー');
   toggle(options,'privacy','privacy','coral','通知のプライバシーモード','新着のみを知らせ、タスク名と本文を非表示');
-  toggle(options,'history','history','green','閲覧履歴を保存','開いたタスクの名前とリンクをこの PC に記録');
+  const tools = element('div','notification-tools');
+  for (const [action,label,glyph] of [
+    ['testNotification','Windows通知を試験','notification'],
+    ['aboutNotifications','通知について','info']
+  ]) {
+    const control = button(label,'btn',()=>send(action),glyph);
+    control.dataset.setting = action;
+    tools.append(control);
+  }
+  options.append(tools);
+  toggle(options,'history','history','green','閲覧履歴を保存','開いたタスクの名前とリンクを個人設定に記録');
   toggle(options,'clipboard','clipboard','orange','クリップボードのリンクを提案','画面に戻ったとき、コピーした Asana リンクを確認');
 }
 const norm = text => text.normalize('NFKC').trim().toLowerCase();
@@ -437,7 +450,7 @@ function toolbar(placeholder, value, update, action) {
 }
 function historyPage() {
   const clear = button('履歴を消去','btn danger',()=>{
-    confirmAction('閲覧履歴を消去しますか？','この PC に保存した閲覧履歴をすべて消去します。Asana のタスクやコメントは残ります。','消去',()=>send('clear'));
+    confirmAction('閲覧履歴を消去しますか？','個人設定に保存した閲覧履歴をすべて消去します。Asana のタスクやコメントは残ります。','消去',()=>send('clear'));
   },'trash');
   const list = element('div','page-scroll');
   const update = value => {
@@ -537,7 +550,7 @@ function updateTemplates() {
     const choose = button('','template-title',()=>selectTemplate(item,row));
     choose.title = item.title;
     choose.append(element('strong','',item.title),element('span','muted truncate',(item.shared?'共用':'個人用')+' ・ '+item.category));
-    const star = button('','circle star',()=>{selected=item.id;send('favorite',{id:item.id});},'star');
+    const star = button('','circle star',()=>{selected=item.id;send('favorite',{id:item.id});},item.favorite?'starFilled':'star');
     star.setAttribute('aria-pressed',String(item.favorite));
     name(star,item.title+'をお気に入り'+(item.favorite?'から外す':'に追加'));
     row.append(choose,star);
@@ -632,7 +645,7 @@ function editTemplate(source) {
   const cancel=button('キャンセル','btn',()=>leaveEditor(()=>display('templates')));
   const submit=button('保存','primary',save);
   submit.title='個人用に保存 (Ctrl+Enter)';
-  actions.append(element('span','muted',source?.shared?'共用の原本は変更されません。':'この PC の個人用に保存します。'),cancel,submit);
+  actions.append(element('span','muted',source?.shared?'共用の原本は変更されません。':'個人用テンプレートとして保存します。'),cancel,submit);
   editor.append(actions);
   page.append(editor);
   title.focus();
@@ -656,6 +669,7 @@ host.addEventListener('message', e=>{
   if (first) {
     current=Object.hasOwn(headings,data.page)?data.page:'settings';
     panel.hidden=false;
+    byId('veil').hidden=false;
   }
   if (action==='save') {
     if (data.error&&!data.savedId) { showError(data.error); return; }
@@ -665,7 +679,7 @@ host.addEventListener('message', e=>{
     searchTerm='';
   }
   if (action==='clear') historyTerm='';
-  if (action==='settings'&&current==='settings') {
+  if ((action==='settings'||action==='testNotification'||action==='aboutNotifications')&&current==='settings') {
     const focused=document.activeElement.dataset.setting;
     const scroll=page.firstElementChild.scrollTop;
     page.replaceChildren();
@@ -682,6 +696,11 @@ host.addEventListener('message', e=>{
     listBody?.querySelector('.selected .star')?.focus({preventScroll:true});
   } else if (!draft) display(current);
   showError(data.error);
+  if (data.notice && current==='settings') {
+    byId('notice-title').textContent=action==='testNotification'?'Windows通知を試験':'通知について';
+    byId('notice-text').textContent=data.notice;
+    byId('notice').showModal();
+  }
 });
 send('ready');
 </script>

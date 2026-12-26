@@ -49,7 +49,7 @@ internal sealed partial class BrowserForm
             foreach (var window in session.Windows.ToArray()) window.Reveal();
         });
         appMenu.Items.Add(new ToolStripSeparator());
-        session.Notifications.AddMenuItems(appMenu);
+        session.Notifications.AddMenuItems(appMenu, false);
         appMenu.Items.Add(new ToolStripSeparator());
         appMenu.Items.Add("設定…", null, delegate { ShowHub("settings"); });
         appMenu.Items.Add("終了", null, async delegate { await session.ExitApplication(); });

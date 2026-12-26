@@ -21,6 +21,12 @@ internal static class FeatureTests
     {
         Check(Program.TestMode && hub.CoreWebView2.Source == "about:blank", "Hub fixture not isolated");
         var core = hub.CoreWebView2;
+        await WaitFor(hub, "document.querySelectorAll('.notification-tools button').length===2 && document.querySelector('.nav-item svg path').getAttribute('d').length>50",
+            "Notification tools or Font Awesome icons missing");
+        await core.ExecuteScriptAsync("document.querySelector('[data-setting=aboutNotifications]').click()");
+        await WaitFor(hub, "document.querySelector('#notice').open && document.querySelector('#notice-text').textContent.includes('プライバシーモード')",
+            "Notification status is not available from settings");
+        await core.ExecuteScriptAsync("document.querySelector('#dismiss-notice').click()");
         bool original = session.Data.Settings.privacy;
         foreach (bool state in new[] { !original, original }) {
             await core.ExecuteScriptAsync("document.querySelector('[data-setting=privacy]').click()");
@@ -29,8 +35,10 @@ internal static class FeatureTests
             Check(session.Notifications.Privacy == state && session.Data.Settings.privacy == state, "Privacy state mismatch");
         }
         var originalCount = session.Data.Templates.Count;
-        await core.ExecuteScriptAsync(@"document.querySelector('#nav button:last-child').click();
-          document.querySelector('.toolbar .primary').click();
+        await core.ExecuteScriptAsync("document.querySelector('#nav button:last-child').click()");
+        await WaitFor(hub, "getComputedStyle(document.querySelector('.selected .star')).opacity==='1' && [...document.querySelectorAll('.template:not(.selected):not(:hover) .star')].some(b=>getComputedStyle(b).opacity==='0') && !document.body.innerText.includes('EXE 横')",
+            "Template favorite visibility or old location note");
+        await core.ExecuteScriptAsync(@"document.querySelector('.toolbar .primary').click();
           document.querySelector('.editor input').value='Fixture';
           document.querySelector('.editor textarea').value='## Test\n\n- A';
           document.querySelector('.editor .primary').click()");
@@ -91,6 +99,10 @@ internal static class FeatureTests
         await Task.Delay(550);
         Check(tab.Header.Text!="タスク A", "Task name not reset");
         Check(session.Data.Templates.Count>=2,"Missing shared templates");
+        var appMenu = (System.Windows.Forms.ContextMenuStrip)typeof(BrowserForm)
+            .GetField("appMenu", BindingFlags.NonPublic|BindingFlags.Instance).GetValue(form);
+        Check(!appMenu.Items.Cast<System.Windows.Forms.ToolStripItem>().Any(i => i.Text == "Windows通知を試験" || i.Text == "通知について"),
+            "Old notification commands left on the tab bar");
         var field = typeof(BrowserForm).GetField("hubView",BindingFlags.NonPublic|BindingFlags.Instance);
         Check(Program.TestMode, "Expected isolated settings");
         session.Data.Record("Direct", "https://app.asana.com/1/123/project/45/task/67");

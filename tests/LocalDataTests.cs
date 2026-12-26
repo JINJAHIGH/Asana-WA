@@ -18,16 +18,58 @@ internal static class LocalDataTests
         throw new Exception("LocalData: accepted " + message);
     }
 
+    static void VerifyMigration(string root)
+    {
+        string legacy = Path.Combine(root, "legacy");
+        string personal = Path.Combine(legacy, "personal-templates");
+        string file = Guid.NewGuid().ToString("N") + ".md";
+        Directory.CreateDirectory(personal);
+        File.WriteAllText(Path.Combine(personal, file), "# 旧版\n<!-- category: 自分用 -->\n\n## 本文");
+        File.WriteAllText(Path.Combine(personal, "unrelated.md"), "unrelated");
+        File.WriteAllText(Path.Combine(legacy, "notify-stories.enabled"), "1");
+        File.WriteAllText(Path.Combine(legacy, "notify-unread.enabled"), "1");
+        File.WriteAllText(Path.Combine(legacy, "task-history.json"), "[]");
+        File.WriteAllText(Path.Combine(legacy, "favorites.json"), "[]");
+        string shared = Path.Combine(root, "別の場所");
+        Directory.CreateDirectory(shared);
+        File.WriteAllText(Path.Combine(shared, "example.md"), "custom");
+        string name = "テスト 1";
+        var paths = new StoragePaths(root, name, shared, legacy);
+        Check(!paths.Unavailable && paths.Settings == Path.Combine(root, name, "Settings") &&
+              paths.Personal == Path.Combine(root, name, "DashTemplate"), "per-user target");
+        var data = new LocalData(paths);
+        Check(data.Templates.Count == 2 && data.Templates.Any(t => t.shared && t.body == "custom") &&
+              data.Templates.Any(t => !t.shared && t.body == "## 本文"), "custom shared folder and migration");
+        Check(File.Exists(Path.Combine(personal, "unrelated.md")) && !File.Exists(Path.Combine(personal, file)) &&
+            File.Exists(Path.Combine(paths.Personal, file)), "non-app files or migrated files");
+        foreach (var f in new[]{"notify-stories.enabled","notify-unread.enabled","task-history.json","favorites.json"})
+            Check(File.Exists(Path.Combine(paths.Settings,f)) && !File.Exists(Path.Combine(legacy,f)), "option migration");
+        data.Update(new Options { privacy = true });
+        File.WriteAllText(Path.Combine(legacy, "settings.json"), "{}");
+        var again = new StoragePaths(root, name, shared, legacy);
+        Check(new LocalData(again).Settings.privacy && File.Exists(Path.Combine(legacy, "settings.json")),
+            "legacy data was reimported");
+        var other = new LocalData(new StoragePaths(root, "別ユーザー", shared, null));
+        Check(!other.Settings.privacy && other.Templates.Single().shared, "accounts not isolated");
+        var blocked = new StoragePaths(Path.Combine(legacy, "settings.json"), "blocked", shared, null);
+        var offline = new LocalData(blocked);
+        Check(blocked.Unavailable && !offline.Settings.history && offline.Settings.privacy &&
+            offline.Templates.Single().shared, "unavailable profile did not fail closed");
+        Invalid(()=>offline.Update(new Options()),"fallback settings write");
+    }
+
     internal static void Run()
     {
         string root = Path.Combine(Path.GetTempPath(), "Asana-WA-data-" + Guid.NewGuid().ToString("N"));
         string tool = Path.Combine(root, "app");
         string defaults = Path.Combine(tool, "templates");
-        string mine = Path.Combine(root, "user");
+        var paths = new StoragePaths(root, "user", defaults, null);
+        string mine = paths.Settings;
         string file = Path.Combine(defaults, "01-test.md");
         try {
+            VerifyMigration(root);
             Directory.CreateDirectory(tool);
-            var data = new LocalData(mine, tool);
+            var data = new LocalData(paths);
             Check(data.Warning == "" && data.Templates.Count >= 2 &&
                 data.Templates.All(t => t.shared && !t.favorite && t.body.Length > 100), "embedded fallback");
             Check(data.Settings.history && data.Settings.clipboard && data.Settings.autoName &&
@@ -57,7 +99,7 @@ internal static class LocalDataTests
             data.Delete(blankCategory);
             data.Update(new Options { vertical = true, compact = true, privacy = true,
                 autoName = false, clipboard = false, history = true });
-            data = new LocalData(mine, tool);
+            data = new LocalData(paths);
             Check(data.Settings.vertical && data.Settings.compact && data.Settings.privacy &&
                 !data.Settings.clipboard && !data.Settings.autoName, "settings after restart");
             Check(data.Templates.Count == 2 && data.Templates.All(t => t.favorite) &&
@@ -69,7 +111,7 @@ internal static class LocalDataTests
             data.Delete(id);
             Check(!File.ReadAllText(Path.Combine(mine, "favorites.json")).Contains(id), "deleted favorite reference");
             data.Favorite(shared.id);
-            data = new LocalData(mine, tool);
+            data = new LocalData(paths);
             Check(!data.Templates.Single().favorite, "delete and unfavorite");
             File.WriteAllText(file, "形式を指定しないMarkdown");
             data.ReloadTemplates();
@@ -93,7 +135,7 @@ internal static class LocalDataTests
             data.Clear();
             for (int i = 1; i <= 202; ++i) data.Record("例 " + i, url + i);
             data.Record("再訪問", url + "100?extra=1#comment");
-            data = new LocalData(mine, tool);
+            data = new LocalData(paths);
             Check(data.History.Count == 200 && data.History.Last().url == url + "3" &&
                 data.History.First().title == "再訪問" && data.History.First().url == url + "100" &&
                 data.History[1].url == url + "202" && data.History.First().time.Length == 16, "history cap and order");
@@ -101,16 +143,16 @@ internal static class LocalDataTests
             data.Record("記録停止", url + "203");
             Check(data.History.First().url == url + "100", "history opt out");
             data.Clear();
-            Check(new LocalData(mine, tool).History.Count == 0, "clear history");
+            Check(new LocalData(paths).History.Count == 0, "clear history");
             File.WriteAllText(Path.Combine(mine, "settings.json"), "{invalid");
-            data = new LocalData(mine, tool);
+            data = new LocalData(paths);
             Check(data.Warning.Length > 0 && data.Settings.privacy && !data.Settings.history &&
                 !data.Settings.clipboard, "safe damaged settings");
             File.WriteAllText(Path.Combine(mine, "settings.json"), "{}");
-            data = new LocalData(mine, tool);
+            data = new LocalData(paths);
             Check(data.Settings.privacy && !data.Settings.history && !data.Settings.clipboard, "safe missing keys");
             File.WriteAllText(Path.Combine(mine, "task-history.json"), "broken");
-            data = new LocalData(mine, tool);
+            data = new LocalData(paths);
             data.Update(new Options());
             data.Record("未保存", url + "1");
             Check(File.ReadAllText(Path.Combine(mine, "task-history.json")) == "broken", "corrupt history not overwritten");

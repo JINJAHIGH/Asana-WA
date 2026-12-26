@@ -29,13 +29,12 @@ internal sealed class AppSession : ApplicationContext
 
     internal AppSession()
     {
-        var directory = Program.TestMode ? Path.Combine(Program.PayloadDirectory, "TestSettings") :
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Asana-WA");
-        Data = new LocalData(directory, Environment.GetEnvironmentVariable("ASANA_WA_APP_DIR") ?? AppDomain.CurrentDomain.BaseDirectory);
+        var paths = StoragePaths.Open();
+        Data = new LocalData(paths);
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var source = new Icon(stream)) Icon = (Icon)source.Clone();
         tray = new NotifyIcon { Icon = Icon, Text = "Asana WebApp 0.1.0", ContextMenuStrip = menu, Visible = true };
-        Notifications = new NotificationBridge(delegate(BrowserTab tab) {
+        Notifications = new NotificationBridge(paths, delegate(BrowserTab tab) {
             if (tab == null) Reveal();
             else if (!tab.Closed) { tab.Owner.Reveal(); tab.Owner.SelectTab(tab); }
         });
