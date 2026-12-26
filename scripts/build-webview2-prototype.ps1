@@ -22,6 +22,7 @@ foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.Wi
     $options += ('/resource:"{0}",{1}' -f (Join-Path $sdk $name), $name)
 }
 $options += ('/resource:"{0}",tabs.html' -f (Join-Path $root 'tests/tabs.html'))
+$options += ('/resource:"{0}",inbox.js' -f (Join-Path $root 'asana_webapp/native/inbox.js'))
 $parameters = New-Object System.CodeDom.Compiler.CompilerParameters
 $parameters.CompilerOptions = ($options -join ' ') + ' /target:winexe'
 $parameters.GenerateExecutable = $true
@@ -30,8 +31,11 @@ $parameters.OutputAssembly = $exe
 $parameters.ReferencedAssemblies.AddRange([string[]]$refs)
 $sources = @((Join-Path $root 'asana_webapp/native/WebApp.cs'), (Join-Path $root 'asana_webapp/native/NotificationBridge.cs'), (Join-Path $root 'asana_webapp/native/AppSession.cs'), (Join-Path $root 'asana_webapp/native/TabHeader.cs'))
 $sources += (Join-Path $root 'asana_webapp/native/WindowsToasts.cs')
+$sources += (Join-Path $root 'asana_webapp/native/InboxReader.cs')
+$sources += (Join-Path $root 'asana_webapp/native/InboxDelta.cs')
 if ($TransferTests) {
     $sources += (Join-Path $root 'tests/TransferTests.cs')
+    $sources += (Join-Path $root 'tests/InboxDeltaTests.cs')
     $parameters.CompilerOptions += ' /main:TransferTests /define:TRANSFER_TESTS'
     foreach ($name in @('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')) {
         Copy-Item -LiteralPath (Join-Path $sdk $name) -Destination (Join-Path $output $name)

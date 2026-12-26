@@ -16,11 +16,12 @@ internal sealed class NotificationBridge : IDisposable
         internal readonly DateTime Created = DateTime.UtcNow;
         internal BrowserTab Tab;
         internal string Workspace;
+        internal string Story;
         internal CoreWebView2Notification Web;
         internal string Tag;
         internal EventHandler<object> CloseHandler;
         internal bool Shown;
-        internal bool Unread { get { return Tab != null && Web == null; } }
+        internal bool Unread { get { return Tab != null && Web == null && Story == null; } }
     }
 
     readonly WindowsToasts windows;
@@ -31,6 +32,8 @@ internal sealed class NotificationBridge : IDisposable
     {
         internal readonly HashSet<BrowserTab> Marked = new HashSet<BrowserTab>();
         internal DateTime LastWeb;
+        internal DateTime LastStory;
+        internal InboxReader Reader;
         internal DateTime? Pending;
         internal bool RecentWeb { get { return (DateTime.UtcNow - LastWeb).TotalSeconds < 6; } }
     }
@@ -38,13 +41,16 @@ internal sealed class NotificationBridge : IDisposable
     readonly Dictionary<BrowserTab, DateTime> loaded = new Dictionary<BrowserTab, DateTime>();
     readonly Dictionary<BrowserTab, string> workspaces = new Dictionary<BrowserTab, string>();
     readonly Dictionary<string, Inbox> inboxes = new Dictionary<string, Inbox>();
-    bool unreadEnabled;
+    bool unreadEnabled, storiesEnabled;
     readonly string option = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Asana-WA", "notify-unread.enabled");
+    readonly string storiesOption = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Asana-WA", "notify-stories.enabled");
 
     internal int Received { get; private set; }
     internal int Submitted { get; private set; }
     internal int UnreadSubmitted { get; private set; }
+    internal int StorySubmitted { get; private set; }
     internal int Failures { get; private set; }
     internal int Clicks { get; private set; }
     internal int MarkChanges { get; private set; }
@@ -64,6 +70,7 @@ internal sealed class NotificationBridge : IDisposable
         reveal = show;
         windows = new WindowsToasts(Clicked, id => Finish(id, true), Failed);
         unreadEnabled = !Program.TestMode && File.Exists(option);
+        storiesEnabled = !Program.TestMode && File.Exists(storiesOption);
         debounce.Tick += delegate {
             debounce.Stop();
             foreach (var pair in inboxes.ToArray()) {
@@ -100,6 +107,18 @@ internal sealed class NotificationBridge : IDisposable
 
     internal void AddMenuItems(ContextMenuStrip menu)
     {
+        var stories = new ToolStripMenuItem("受信トレイの新着を本文付きで個別通知");
+        menu.Opening += delegate { stories.Checked = storiesEnabled; };
+        stories.Click += delegate {
+            bool enable = !storiesEnabled;
+            if (enable && MessageBox.Show("ログイン中の受信トレイをバックグラウンドで開き、新しい投稿のタスク名と本文をWindowsに通知します。\n" +
+                "Windowsの履歴やロック画面に本文が表示されることがあります。Asanaのブラウザー通知の種類別設定とは独立して動作します。\n" +
+                "受信トレイの表示により新着マークが消える場合があります。この端末で有効にしますか？",
+                "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (!SaveOption(storiesOption, enable)) return;
+            SetStoriesEnabled(enable);
+        };
+        menu.Items.Add(stories);
         var toggle = new ToolStripMenuItem("受信トレイの新着マークを通知");
         menu.Opening += delegate { toggle.Checked = UnreadEnabled; };
         toggle.Click += delegate {
@@ -107,15 +126,7 @@ internal sealed class NotificationBridge : IDisposable
             if (enable && MessageBox.Show("Asana のタイトルに新着マーク（●）が付いたときに、本文を含まない通知を出します。\n" +
                 "ブラウザー通知の種類別設定とは独立して動作し、マークが残っている間の追加通知はありません。\nこの端末で有効にしますか？",
                 "Asana WebApp", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            try {
-                if (!Program.TestMode) {
-                    if (enable) { Directory.CreateDirectory(Path.GetDirectoryName(option)); File.WriteAllText(option, "1"); }
-                    else File.Delete(option);
-                }
-                UnreadEnabled = enable;
-            }
-            catch (IOException) { SaveError(); }
-            catch (UnauthorizedAccessException) { SaveError(); }
+            if (SaveOption(option, enable)) UnreadEnabled = enable;
         };
         menu.Items.Add(toggle);
         menu.Items.Add("Windows通知を試験", null, delegate {
@@ -124,13 +135,74 @@ internal sealed class NotificationBridge : IDisposable
         menu.Items.Add("通知について", null, delegate { MessageBox.Show(Status(), "Asana WebApp"); });
     }
 
-    static void SaveError() { MessageBox.Show("通知設定を保存できませんでした。", "Asana WebApp"); }
+    static bool SaveOption(string path, bool enable)
+    {
+        if (Program.TestMode) return true;
+        try {
+            if (enable) { Directory.CreateDirectory(Path.GetDirectoryName(path)); File.WriteAllText(path, "1"); }
+            else File.Delete(path);
+            return true;
+        } catch (IOException) { }
+          catch (UnauthorizedAccessException) { }
+        MessageBox.Show("通知設定を保存できませんでした。", "Asana WebApp");
+        return false;
+    }
+
+    void SetStoriesEnabled(bool enable)
+    {
+        storiesEnabled = enable;
+        foreach (var key in inboxes.Keys.ToArray()) {
+            var inbox = inboxes[key];
+            if (enable) StartReader(key, inbox);
+            else if (inbox.Reader != null) { inbox.Reader.Dispose(); inbox.Reader = null; }
+        }
+        if (!enable)
+            foreach (var item in active.Values.Where(i => i.Story != null).ToArray()) Finish(item.Id, false);
+    }
+
+    BrowserTab FindTab(string key)
+    {
+        return workspaces.Where(p => p.Value == key).Select(p => p.Key)
+            .FirstOrDefault(tab => IsLive(tab) && Workspace(tab.View.CoreWebView2.Source) == key);
+    }
+
+    void StartReader(string key, Inbox inbox)
+    {
+        if (!storiesEnabled || key == "" || Program.TestMode || inbox.Reader != null) return;
+        inbox.Reader = new InboxReader(() => FindTab(key), DeliverStory);
+    }
+
+    internal void DeliverStory(BrowserTab tab, string url, InboxMessage message)
+    {
+        if ((!storiesEnabled && !Program.TestMode) || !IsLive(tab) ||
+            !InboxReader.ValidStory(url, message.Path) || Workspace(tab.View.CoreWebView2.Source) != Workspace(url)) return;
+        string key;
+        var inbox = Track(tab, out key);
+        CancelUnread(key);
+        if (active.Values.Any(item => item.Story == message.Path)) return;
+        // A different browser notification in the same workspace must not
+        // suppress an entire burst of inbox stories.
+        if (inbox.RecentWeb && active.Values.Any(item => item.Web != null && item.Workspace == key &&
+            (DateTime.UtcNow - item.Created).TotalSeconds < 6 && Matches(item.Web, message))) return;
+        inbox.LastStory = DateTime.UtcNow;
+        Submit(new Item { Tab = tab, Story = message.Path, Workspace = key }, message.Title, message.Body, false, false, false);
+    }
+
+    static bool Matches(CoreWebView2Notification web, InboxMessage message)
+    {
+        try { return web.Title == message.Title && web.Body == message.Body; }
+        catch (InvalidOperationException) { return false; }
+        catch (COMException) { return false; }
+    }
 
     string Status()
     {
         string setting = windows.Setting;
+        string readers = String.Join("、", inboxes.Values.Where(i => i.Reader != null).Select(i => i.Reader.Status));
         return "Windows 通知　" + (setting == "Enabled" ? "有効" : setting) +
             "\n今回の起動中の集計" + (Program.TestMode ? "（試験ページ）" : "") +
+            "\n本文付き個別通知　" + (!storiesEnabled ? "無効" : readers == "" ? "ログイン待ち" : readers) +
+            "　Windows 送信 " + StorySubmitted + " 件" +
             "\nWeb 通知　受信 " + Received + " 件　Windows 送信 " + Submitted + " 件" +
             "\n新着マーク　" + (UnreadEnabled ? "有効" : "無効") + "　検出 " + MarkChanges + " 回　Windows 送信 " + UnreadSubmitted + " 件" +
             "\n通知クリック " + Clicks + " 件　送信失敗 " + Failures + " 件（直接試験を含む）" +
@@ -162,6 +234,7 @@ internal sealed class NotificationBridge : IDisposable
         workspaces[tab] = key;
         Inbox inbox;
         if (!inboxes.TryGetValue(key, out inbox)) inboxes.Add(key, inbox = new Inbox());
+        StartReader(key, inbox);
         return inbox;
     }
 
@@ -181,8 +254,8 @@ internal sealed class NotificationBridge : IDisposable
         }
         if (!inbox.Marked.Add(tab) || inbox.Marked.Count > 1 || baseline || (DateTime.UtcNow - since).TotalSeconds < 5) return;
         MarkChanges++;
-        if (UnreadEnabled && !inbox.RecentWeb) {
-            inbox.Pending = DateTime.UtcNow.AddMilliseconds(2500);
+        if (UnreadEnabled && !inbox.RecentWeb && (DateTime.UtcNow - inbox.LastStory).TotalSeconds > 6) {
+            inbox.Pending = DateTime.UtcNow.AddMilliseconds(inbox.Reader == null ? 2500 : 9500);
             debounce.Start();
         }
     }
@@ -209,9 +282,16 @@ internal sealed class NotificationBridge : IDisposable
         if (workspaces.TryGetValue(tab, out key)) {
             workspaces.Remove(tab);
             Unmark(tab, key);
-            if (!workspaces.ContainsValue(key)) inboxes.Remove(key);
+            if (!workspaces.ContainsValue(key)) {
+                if (inboxes[key].Reader != null) inboxes[key].Reader.Dispose();
+                inboxes.Remove(key);
+            }
         }
-        foreach (var item in active.Values.Where(i => i.Tab == tab).ToArray()) Finish(item.Id, false);
+        foreach (var item in active.Values.Where(i => i.Tab == tab).ToArray()) {
+            var alternate = item.Story == null ? null : FindTab(item.Workspace);
+            if (alternate != null) item.Tab = alternate;
+            else Finish(item.Id, false);
+        }
     }
 
     internal void Receive(CoreWebView2NotificationReceivedEventArgs e, BrowserTab tab)
@@ -248,6 +328,9 @@ internal sealed class NotificationBridge : IDisposable
             // WinRT accepted the request. The OS may still suppress the banner.
             item.Shown = Report(item.Web.ReportShown);
             Program.Log("web-submitted");
+        } else if (item.Story != null) {
+            StorySubmitted++;
+            Program.Log("story-submitted");
         } else if (item.Unread) {
             UnreadSubmitted++;
             Program.Log("unread-submitted");
@@ -286,7 +369,7 @@ internal sealed class NotificationBridge : IDisposable
         if (item.Tab == null) reveal(null);
         else if (IsLive(item.Tab) && Workspace(item.Tab.View.CoreWebView2.Source) == item.Workspace) {
             reveal(item.Tab);
-            if (item.Unread) item.Tab.Owner.OpenInbox(item.Tab);
+            if (item.Unread || item.Story != null) item.Tab.Owner.OpenInbox(item.Tab, item.Story);
             if (item.Shown) Report(item.Web.ReportClicked);
         }
         // WebView2 considers the click terminal. Reporting dismissal again is invalid.
@@ -316,6 +399,7 @@ internal sealed class NotificationBridge : IDisposable
     {
         expiry.Dispose();
         debounce.Dispose();
+        foreach (var inbox in inboxes.Values) if (inbox.Reader != null) inbox.Reader.Dispose();
         foreach (var id in active.Keys.ToArray()) Finish(id, false);
         windows.Dispose();
     }

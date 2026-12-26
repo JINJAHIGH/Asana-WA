@@ -36,8 +36,8 @@ internal static class TransferTests
                 timer.Stop();
                 try {
                     await Verify(session);
-                    string result = "PASS: transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation";
-                    if (VerifyNotifications) result += ", synthetic WebView2 notifications (origin, unread deduplication, show, replacement, JS close, simulated click after transfer)";
+                    string result = "PASS: transfer, round-trip, insertion, state, negative-hit-test, empty-source, navigation, inbox delta";
+                    if (VerifyNotifications) result += ", synthetic WebView2 notifications (origin, unread deduplication, show, replacement, JS close, simulated click after transfer, inbox parsing and per-story delivery)";
                     File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), result);
                 }
                 catch (Exception error) { Environment.ExitCode = 1; File.WriteAllText(Path.Combine(Program.PayloadDirectory, "result.txt"), error.ToString()); }
@@ -187,10 +187,105 @@ internal static class TransferTests
         Check(await core.ExecuteScriptAsync("events.filter(e => e.startsWith('click') || e.startsWith('error')).join(',') === 'click3'") == "true",
             "Stale, duplicate or failed notification");
         Program.Log("verify-simulated-click-after-transfer");
+        await VerifyInboxStories(bridge, tab, inbox);
+    }
+
+    static async Task PrepareInboxPage(CoreWebView2 core, string inbox)
+    {
+        Check(Program.TestMode && core.Source.StartsWith("https://tests.asana-wa.invalid/", StringComparison.Ordinal),
+            "Inbox fixture must run on the local virtual host");
+        Check(await core.ExecuteScriptAsync(@"
+            (() => {
+                history.pushState(null, '', '/1/123/inbox/456');
+                const feed = document.createElement('div');
+                feed.className = 'InboxFeed';
+                document.body.prepend(feed);
+                window.addStory = (href, stamp = '') => {
+                    const row = document.createElement('div');
+                    row.className = 'InboxFeed-thread';
+                    row.innerHTML = '<a class=""InboxLinkifiedThreadTitle-link"">Test title</a>' +
+                        '<div class=""InboxStory"">' +
+                        '<div class=""InboxStoryStructure-content"">User mentioned you</div>' +
+                        '<div class=""InboxStoryStructure-richText""></div>' +
+                        '<span class=""InboxStoryStructure-timestamp""></span></div>';
+                    row.querySelector('a').href = href;
+                    row.querySelector('.InboxStoryStructure-timestamp').textContent = stamp;
+                    row.querySelector('.InboxStoryStructure-richText').textContent =
+                        'Quoted & emoji text ""Hi"" <ok> | 50%; \u65e5\u672c\u8a9e \ud83d\ude03';
+                    feed.prepend(row);
+                };
+                return true;
+            })()") == "true", "Unable to prepare the synthetic inbox");
+        for (int i = 0; i < 100 && core.Source != inbox; ++i) await Task.Delay(20);
+        Check(core.Source == inbox, "Synthetic inbox did not update its URL");
+    }
+
+    static async Task VerifyInboxStories(NotificationBridge bridge, BrowserTab tab, string inbox)
+    {
+        const string prefix = "/1/123/inbox/456/item/17/story/";
+        const string initial = prefix + "19";
+        var core = tab.View.CoreWebView2;
+        await PrepareInboxPage(core, inbox);
+        Check(InboxReader.ValidStory(inbox, initial), "Valid inbox story was rejected");
+        foreach (string path in new[] {
+            "https://other.invalid" + initial, initial.Replace("/123/", "/124/"),
+            initial.Replace("/456/", "/457/"), initial.Replace("/17/", "/bad/"),
+            prefix, prefix + "not-a-number", initial + "/extra", initial + "?q=1", initial + "#fragment"
+        }) {
+            Check(!InboxReader.ValidStory(inbox, path), "Invalid story passed URL validation");
+            // Only the constant test URLs above are used to construct these synthetic links.
+            await core.ExecuteScriptAsync("addStory('" + path + "')");
+        }
+        Check((await InboxReader.ReadAsync(core, inbox)).Count == 0, "Invalid links entered the inbox snapshot");
+        await core.ExecuteScriptAsync("addStory('" + initial + "'); addStory('" + initial + "')");
+        var baseline = await InboxReader.ReadAsync(core, inbox);
+        Check(baseline.Count == 1 && baseline[0].Path == initial && baseline[0].Title == "Test title" && !baseline[0].Recent,
+            "Repeated paths were not collapsed or the wrong story was read");
+        Check(baseline[0].Body.Contains("User mentioned you") &&
+            baseline[0].Body.Contains("Quoted & emoji text \"Hi\" <ok> | 50%; \u65e5\u672c\u8a9e \ud83d\ude03"),
+            "Inbox message text did not survive the WebView2 round trip");
+        Check((await InboxReader.ReadAsync(core, inbox.Replace("/456", "/457"))).Count == 0,
+            "A mismatched inbox returned another user's rows");
+        var delta = new InboxDelta();
+        Check(delta.Observe(baseline.Select(m => m.Path).ToList()).Count == 0, "Baseline produced a notification");
+
+        await tab.Owner.OpenHome();
+        var peer = Tabs(tab.Owner).Last();
+        Check(peer != tab, "Missing second inbox tab");
+        await Ready(peer);
+        var otherCore = peer.View.CoreWebView2;
+        await PrepareInboxPage(otherCore, inbox);
+        await otherCore.ExecuteScriptAsync("addStory('" + initial + "')");
+        int before = bridge.StorySubmitted;
+        int active = bridge.ActiveCount;
+        var ids = new List<string>();
+        foreach (string path in new[] { prefix + "21", prefix + "20" }) {
+            await core.ExecuteScriptAsync("addStory('" + path + "', 'just now')");
+            await otherCore.ExecuteScriptAsync("addStory('" + path + "', '\u6570\u79d2\u524d')");
+            var rows = await InboxReader.ReadAsync(core, inbox);
+            var mirror = await InboxReader.ReadAsync(otherCore, inbox);
+            Check(rows.Count == ids.Count + 2 && rows[0].Path == path && rows[0].Title == baseline[0].Title && rows[0].Recent,
+                "A new story with the same title was lost");
+            Check(delta.Observe(rows.Select(m => m.Path).ToList()).SequenceEqual(new[] { path }),
+                "New inbox story was not identified exactly once");
+            Check(mirror.Count == rows.Count && mirror[0].Path == path && mirror[0].Recent &&
+                delta.Observe(mirror.Select(m => m.Path).ToList()).Count == 0, "Second tab duplicated an inbox story");
+            bridge.DeliverStory(tab, inbox, rows[0]);
+            Check(bridge.StorySubmitted == before + ids.Count + 1 && !String.IsNullOrEmpty(bridge.LastId) &&
+                !ids.Contains(bridge.LastId), "Each story needs a distinct Windows notification");
+            ids.Add(bridge.LastId);
+        }
+        await Task.Delay(150);
+        Check(bridge.ActiveCount == active + ids.Count, "Story notifications disappeared before activation");
+        int clicks = bridge.Clicks;
+        foreach (string id in ids) bridge.Clicked(id); // Direct callbacks, no physical click.
+        Check(bridge.Clicks == clicks + ids.Count && bridge.ActiveCount == active, "Story click routing failed");
+        Program.Log("verify-synthetic-inbox-stories");
     }
 
     static async Task Verify(AppSession session)
     {
+        InboxDeltaTests.Verify();
         var first = session.Windows.Single();
         Program.Log("verify-start");
         for (int i=0; Tabs(first).Count == 0 && i<500; i++) await Task.Delay(20);

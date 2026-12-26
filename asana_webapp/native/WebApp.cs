@@ -284,7 +284,7 @@ internal sealed class BrowserForm : Form
         return url;
     }
 
-    internal async void OpenInbox(BrowserTab source)
+    internal async void OpenInbox(BrowserTab source, string story = null)
     {
         if (Program.TestMode || source.Owner != this || source.Closed || closing || session.Exiting) return;
         BrowserTab child = null;
@@ -292,10 +292,12 @@ internal sealed class BrowserForm : Form
             var core = source.View.CoreWebView2;
             string page = core.Source;
             if (!NotificationBridge.Trusted(page)) return;
-            string json = await core.ExecuteScriptAsync(
-                "location.origin==='https://app.asana.com' ? document.querySelector('a[href*=\"/inbox/\"]')?.href : null");
-            string url = InboxLink(json, page);
+            string url = await InboxReader.LinkAsync(source);
             if (url == null || closing || source.Closed || session.Exiting || source.Owner != this || core.Source != page) return;
+            if (story != null) {
+                if (!InboxReader.ValidStory(url, story)) return;
+                url = new Uri(url).GetLeftPart(UriPartial.Authority) + story;
+            }
             foreach (var window in session.Windows) {
                 var existing = window.tabs.FirstOrDefault(t => !t.Closed && !t.Crashed && !t.ClosePending &&
                     t.View.CoreWebView2 != null && t.View.CoreWebView2.Source == url);
